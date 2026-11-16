@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
 use jiff::tz::TimeZone;
+use schemars::JsonSchema;
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -48,7 +49,7 @@ pub fn won(game: &Game) -> bool {
     game.pts > game.opp_pts
 }
 
-#[derive(Serialize, TS, Clone)]
+#[derive(Serialize, TS, JsonSchema, Clone)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Ratings {
@@ -89,7 +90,7 @@ const ROLLING_WINDOWS: [usize; 2] = [5, 10];
 /// The running average starts at this game of a season.
 const ROLLING_FIRST_GAME: usize = 3;
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[ts(export)]
 pub struct Rolling {
     pub window: i32,
@@ -157,7 +158,7 @@ fn group_seasons(games: &[Game]) -> Vec<Season<'_>> {
 
 // ---------------------------------------------------------------- four factors
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Factor {
@@ -169,7 +170,7 @@ pub struct Factor {
     pub higher_helps: bool,
 }
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[ts(export)]
 pub struct Factors {
     pub offense: Vec<Factor>,
@@ -268,7 +269,7 @@ pub fn factors(now: &[&Game], was: &[&Game]) -> Factors {
 
 // ---------------------------------------------------------------- quarters
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct QuarterRow {
@@ -324,7 +325,7 @@ pub fn quarters(now: &[&Game], was: Option<&[&Game]>) -> Vec<QuarterRow> {
 // ---------------------------------------------------------------- headline
 
 /// What the hero leads with: the number that moved most since last season.
-#[derive(Serialize, TS, PartialEq, Debug)]
+#[derive(Serialize, TS, JsonSchema, PartialEq, Debug)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 #[ts(export)]
 pub enum Headline {
@@ -401,7 +402,7 @@ pub fn headline(now: &Ratings, was: Option<&Ratings>, quarters: &[QuarterRow]) -
 
 // ---------------------------------------------------------------- situations
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Split {
@@ -412,7 +413,7 @@ pub struct Split {
     pub net: f64,
 }
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Situation {
@@ -507,7 +508,7 @@ mod impact {
     pub const REBOUNDING_PER36: f64 = 9.0;
 }
 
-#[derive(Serialize, TS, Clone, Copy, PartialEq, Debug)]
+#[derive(Serialize, TS, JsonSchema, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum ImpactKind {
@@ -523,7 +524,7 @@ pub enum ImpactKind {
     Mixed,
 }
 
-#[derive(Serialize, TS, Clone, Copy, PartialEq, Debug)]
+#[derive(Serialize, TS, JsonSchema, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
 #[ts(export)]
 pub enum ImpactTone {
@@ -533,7 +534,7 @@ pub enum ImpactTone {
     Muted,
 }
 
-#[derive(Serialize, TS, Clone, Copy)]
+#[derive(Serialize, TS, JsonSchema, Clone, Copy)]
 #[ts(export)]
 pub struct Impact {
     pub kind: ImpactKind,
@@ -541,7 +542,7 @@ pub struct Impact {
 }
 
 /// A player's season in one quarter.
-#[derive(Serialize, TS, Clone)]
+#[derive(Serialize, TS, JsonSchema, Clone)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct PlayerQuarter {
@@ -555,7 +556,7 @@ pub struct PlayerQuarter {
     pub opp48: Option<f64>,
 }
 
-#[derive(Serialize, TS, Clone)]
+#[derive(Serialize, TS, JsonSchema, Clone)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct PlayerRow {
@@ -595,7 +596,7 @@ pub struct PlayerRow {
     pub impact: Impact,
 }
 
-#[derive(Serialize, TS, Clone, Copy)]
+#[derive(Serialize, TS, JsonSchema, Clone, Copy)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct PairCell {
@@ -603,14 +604,14 @@ pub struct PairCell {
     pub net48: f64,
 }
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[ts(export)]
 pub struct PairPlayer {
     pub id: u32,
     pub last: String,
 }
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[ts(export)]
 pub struct PairExtreme {
     pub a: String,
@@ -618,7 +619,7 @@ pub struct PairExtreme {
     pub cell: PairCell,
 }
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[ts(export)]
 pub struct Pairs {
     pub players: Vec<PairPlayer>,
@@ -628,7 +629,7 @@ pub struct Pairs {
     pub worst: Option<PairExtreme>,
 }
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct PlayerReport {
@@ -968,7 +969,7 @@ pub fn flow(game: &Game) -> Vec<GameMoment> {
 }
 
 /// One team's game: the four factors and where its points came from.
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct GameSide {
@@ -1049,7 +1050,7 @@ pub fn points_by_period(game: &Game) -> HashMap<u32, Vec<i32>> {
     checked
 }
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct GamePlayer {
@@ -1122,7 +1123,7 @@ pub fn game_players(
 const SHOT_X: std::ops::RangeInclusive<i16> = -2..=52;
 const SHOT_Y: std::ops::RangeInclusive<i16> = -8..=45;
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[ts(export)]
 pub struct Shot {
     /// Player id.
@@ -1135,7 +1136,7 @@ pub struct Shot {
     pub period: i32,
 }
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[ts(export)]
 pub struct Shooter {
     pub id: u32,
@@ -1145,7 +1146,7 @@ pub struct Shooter {
 }
 
 /// The report team's field-goal attempts of one season.
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[ts(export)]
 pub struct ShotMap {
     /// As in `Season`.
@@ -1218,7 +1219,7 @@ pub struct SeasonReport<'a> {
     pub player_report: PlayerReport,
 }
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[ts(export)]
 pub struct LastSeries {
     pub round: String,
@@ -1228,7 +1229,7 @@ pub struct LastSeries {
 }
 
 /// A stored season that ended with the title.
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[ts(export)]
 pub struct Champion {
     /// The Finals.

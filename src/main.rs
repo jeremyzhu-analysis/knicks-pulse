@@ -4,13 +4,17 @@ mod db;
 mod espn;
 mod espn_core;
 mod export;
+#[cfg(test)]
+mod openapi;
 mod report;
 mod server;
 mod sync;
+mod tunnel;
 
 use anyhow::{Result, bail};
 
-const USAGE: &str = "usage: knicks serve | migrate | sync | export <file.html>";
+const USAGE: &str =
+    "usage: knicks serve | migrate | sync | export <file.html> | tunnel [cloudflared options]";
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -41,6 +45,10 @@ async fn main() -> Result<()> {
             pool.close().await;
             result?;
             println!("Wrote {to}.");
+        }
+        Some("tunnel") => {
+            let args: Vec<String> = std::env::args().skip(2).collect();
+            tunnel::run(&config, &args)?;
         }
         _ => bail!(USAGE),
     }

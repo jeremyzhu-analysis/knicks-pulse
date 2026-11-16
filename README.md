@@ -9,7 +9,7 @@ renders it in the browser.
 ## Stack
 
 - Rust, version pinned in `rust-toolchain.toml`. One binary, `knicks`, with
-  four commands: `serve`, `migrate`, `sync` and `export`. Axum serves `/api/report`,
+  five commands: `serve`, `migrate`, `sync`, `export` and `tunnel`. Axum serves `/api/report`,
   `/api/games/{id}`, `/api/players/{id}`, `/api/shots`, `/api/sync` and the built page, sqlx talks to MySQL, and
   reqwest fetches ESPN.
   The ESPN client trusts Mozilla's root certificates compiled into the
@@ -22,6 +22,11 @@ renders it in the browser.
   `/api/games/{id}` and `#player/{id}` one player from `/api/players/{id}`. The routes are in `web/src/route.ts`. The API's TypeScript types in
   `web/src/api/` are generated from the Rust structs by ts-rs whenever
   `cargo test` runs; don't edit them by hand.
+- `openapi.json` is the API's contract for clients in other languages: an
+  OpenAPI 3.1 document with a JSON Schema for every route's parameters,
+  body and responses. schemars derives the schemas from the same Rust
+  structs, and `cargo test` writes the file (`src/openapi.rs`); don't edit
+  it by hand.
 - Node.js 26.13.1 (`.nvmrc`) runs Vite and TypeScript 7 (`npm run typecheck`).
 - MySQL 9 in a Podman container.
 
@@ -100,17 +105,22 @@ data was last checked and has no "Check for new games" button.
 While working on the page, run `cargo run -- serve` for the API on port 3000
 and `npm run dev` for the page on Vite's port (5173); Vite forwards `/api` to
 port 3000. After changing a type the API sends (`src/api.rs`,
-`src/report/compute.rs`), run `cargo test` to regenerate `web/src/api/`.
+`src/report/compute.rs`), run `cargo test` to regenerate `web/src/api/` and
+`openapi.json`.
 
-The server listens on `127.0.0.1` only (`HOST` in `.env`). To open it from
+The server listens on `127.0.0.1` only (`HOST` in `.env`). To share it with
+someone outside your network, see [Sharing through a Cloudflare tunnel](#sharing-through-a-cloudflare-tunnel). To open it from
 other devices on your tailnet, run `tailscale serve --bg 3000` on this machine
 and use the `https://<machine>.<tailnet>.ts.net` address it prints;
 `tailscale serve reset` stops it.
 
 The server syncs once at startup and then every `SYNC_INTERVAL_MINUTES`
-(default 60, `0` means only at startup). The page also asks for a sync each
-time it loads and from the header's "Check for new games" button
-(`POST /api/sync`; `GET /api/sync` tells when the last one finished). The
+(default 60, `0` means only at startup). The header's "Check for new games"
+button asks for one too (`POST /api/sync`; `GET /api/sync` tells when the
+last one finished). That request must carry `SYNC_SECRET` from `.env` as
+`Authorization: Bearer <secret>`; the page asks for the secret on the first
+click and keeps it in the browser's local storage. With `SYNC_SECRET` empty
+the route refuses every request. The
 header then says what the check did: how many new games it stored, or how
 many recent ones it fetched again. Syncs
 never overlap: a request made while one runs starts none. A sync fetches the games that
@@ -124,6 +134,55 @@ answers 404 is read from ESPN's core API instead (about 65 small requests);
 when that has nothing either, the game is skipped and asked for again on
 every sync. The time a sync last ran to the end is kept in `sync_status`. The
 report and game JSON are computed once and kept until a sync stores a game.
+
+## Sharing through a Cloudflare tunnel
+
+A quick tunnel gives the locally running site a public
+`https://<random words>.trycloudflare.com` address for free, without a
+Cloudflare account or a domain. `cloudflared` is a separate program:
+
+```sh
+brew install cloudflared              # once per machine
+```
+
+Then, with `SYNC_SECRET` set in `.env`:
+
+```sh
+npm run build
+cargo run --release -- serve          # in one terminal
+cargo run --release -- tunnel         # in another; prints the address
+```
+
+`knicks tunnel` runs `cloudflared tunnel --url` with `HOST` and `PORT`
+from `.env`, and refuses to start when `HOST` isn't a loopback address.
+Ctrl-C closes the tunnel, and the address stops working. What to know:
+
+- Anyone who has the address can read the site; there is no login. To ask
+  visitors for a one-time code sent to an email address you name, run
+  `cargo run --release -- tunnel --allowed-mail mate@example.com`; what
+  follows `tunnel` goes to cloudflared as it is.
+- The address changes every time the tunnel starts. Cloudflare gives quick
+  tunnels no uptime guarantee and at most 200 requests in flight; they are
+  meant for testing.
+- Cloudflare ends the HTTPS connection, so it sees what passes through,
+  the sync secret included.
+
+What the server does for visitors from outside:
+
+- Starting a sync needs `SYNC_SECRET`; an address gets 5 tries a minute,
+  right or wrong, and 300 requests a minute overall, then `429`.
+- The visitor's address is taken from `X-Forwarded-For` only when the
+  connection comes from this machine, as the tunnel's does.
+- A request to start a sync must have no body, and one over 1 KiB is
+  refused unread. Every response carries a content security policy and the
+  usual hardening headers.
+- Everything else the tunnel reaches is read-only: the page, the report,
+  games, players and shots JSON, and `GET /api/sync` (when the last sync
+  finished). MySQL and the Vite dev server aren't behind the tunnel.
+
+A named tunnel would add an address that stays the same, on your own
+domain, and Cloudflare Access in front of it (a login for chosen people).
+It needs a Cloudflare account and a domain whose DNS is on Cloudflare.
 
 ## Data source
 
@@ -199,8 +258,11 @@ Other free sources checked:
 
 ```
 db/schema.sql          tables (datetimes in UTC)
-src/main.rs            the knicks commands: serve, migrate, sync, export
-src/server.rs          HTTP server, JSON cache, sync timer
+src/main.rs            the knicks commands: serve, migrate, sync, export, tunnel
+src/server.rs          HTTP server, sync secret, rate limits, JSON cache, sync timer
+src/tunnel.rs          starts cloudflared for the running server
+src/openapi.rs         writes openapi.json
+openapi.json           the API's contract, generated
 src/export.rs          the site as one HTML file
 src/espn.rs            ESPN client and parsing
 src/espn_core.rs       a game from ESPN's core API, when the summary is missing

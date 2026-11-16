@@ -2,6 +2,7 @@
 //! TypeScript types to web/src/api when `cargo test` runs.
 
 use anyhow::Result;
+use schemars::JsonSchema;
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -16,7 +17,7 @@ use crate::report::dates::new_york;
 use crate::report::lineups::{GameMoment, REPLAY_TOLERANCE, replay_game};
 use crate::report::load::{self, Dataset};
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Report {
@@ -46,7 +47,7 @@ pub struct Report {
 }
 
 /// `GET /api/sync`.
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct SyncStatus {
@@ -55,7 +56,7 @@ pub struct SyncStatus {
 }
 
 /// `POST /api/sync`.
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct SyncOutcome {
@@ -68,7 +69,7 @@ pub struct SyncOutcome {
     pub checked_at: Option<String>,
 }
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Season {
@@ -86,7 +87,7 @@ pub struct Season {
     pub player_report: PlayerReport,
 }
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Opponent {
@@ -96,7 +97,7 @@ pub struct Opponent {
 }
 
 /// One game seen from the report team's side.
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Game {
@@ -121,7 +122,7 @@ pub struct Game {
     pub defense: f64,
 }
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct TopScorer {
@@ -129,7 +130,7 @@ pub struct TopScorer {
     pub pts: i32,
 }
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct LatestGame {
@@ -139,7 +140,7 @@ pub struct LatestGame {
     pub top_scorer: Option<TopScorer>,
 }
 
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct GameDetail {
@@ -157,7 +158,7 @@ pub struct GameDetail {
 }
 
 /// A game the player appeared in, with their line.
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct PlayerLogGame {
@@ -167,7 +168,7 @@ pub struct PlayerLogGame {
 }
 
 /// One season of a player.
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct PlayerSeason {
@@ -183,7 +184,7 @@ pub struct PlayerSeason {
 }
 
 /// `GET /api/players/{id}`.
-#[derive(Serialize, TS)]
+#[derive(Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct PlayerDetail {

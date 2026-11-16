@@ -11,15 +11,19 @@ pub const TEAM_ID: u32 = 18;
 
 pub struct Config {
     pub database_url: String,
-    /// 127.0.0.1 keeps the server off the network; `tailscale serve` forwards to it.
+    /// 127.0.0.1 keeps the server off the network; `tailscale serve` and
+    /// `knicks tunnel` forward to it.
     pub host: String,
     pub port: u16,
     pub sync_interval_minutes: u64,
+    /// What `POST /api/sync` must present; `None` turns that route off.
+    pub sync_secret: Option<String>,
 }
 
 impl Config {
     /// Reads the environment, falling back to `.env` in the current directory.
-    /// A variable that is already set wins over the file.
+    /// A variable that is already set wins over the file, and an empty one
+    /// counts as unset.
     pub fn load() -> Result<Self> {
         let file = match fs::read_to_string(".env") {
             Ok(text) => parse_env_file(&text),
@@ -44,6 +48,7 @@ impl Config {
                 get("SYNC_INTERVAL_MINUTES"),
                 60,
             )?,
+            sync_secret: get("SYNC_SECRET"),
         })
     }
 }

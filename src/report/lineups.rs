@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use schemars::JsonSchema;
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -36,7 +37,7 @@ pub struct Replay {
 }
 
 /// A point in a game, with the score from the report team's side.
-#[derive(Serialize, TS, Clone, Copy, PartialEq, Debug)]
+#[derive(Serialize, TS, JsonSchema, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct GameMoment {
@@ -47,7 +48,7 @@ pub struct GameMoment {
     pub them: i32,
 }
 
-#[derive(Serialize, TS, Clone, Copy, PartialEq, Debug)]
+#[derive(Serialize, TS, JsonSchema, Clone, Copy, PartialEq, Debug)]
 #[ts(export)]
 pub struct Stint {
     pub from: GameMoment,
