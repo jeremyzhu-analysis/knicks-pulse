@@ -385,6 +385,17 @@ async fn guard<B: Backend>(
     response
 }
 
+/// Answers 404 for a path with a segment that starts with a dot, written
+/// plainly or percent-encoded: `ServeDir` would send a hidden file.
+async fn no_hidden_files(request: Request, next: Next) -> axum::response::Response {
+    let hidden =
+        |segment: &str| segment.starts_with('.') || segment.to_ascii_lowercase().starts_with("%2e");
+    if request.uri().path().split('/').any(hidden) {
+        return (StatusCode::NOT_FOUND, "Not found").into_response();
+    }
+    next.run(request).await
+}
+
 /// Only successful responses get a cache header; errors stay uncached.
 fn cache_on_success<B>(
     value: &'static str,
@@ -424,6 +435,7 @@ fn app<B: Backend>(state: Arc<AppState<B>>, dist: &Path) -> Router {
             CACHE_CONTROL,
             cache_on_success("no-cache"),
         ))
+        .layer(middleware::from_fn(no_hidden_files))
         .layer(middleware::from_fn_with_state(state, guard::<B>))
 }
 
@@ -505,11 +517,15 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         syncs: AtomicUsize,
+        builds: AtomicUsize,
+        /// A sync waits for this before it returns.
+        gate: Option<Arc<tokio::sync::Notify>>,
     }
 
     impl Backend for Fake {
         async fn documents(&self) -> Result<Vec<(String, Vec<u8>)>> {
-            Ok(Vec::new())
+            self.builds.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![("/api/shots".into(), b"[]".to_vec())])
         }
 
         async fn checked_at(&self) -> Result<Option<String>> {
@@ -518,6 +534,9 @@ mod tests {
 
         async fn sync(&self) -> Result<sync::SyncResult> {
             self.syncs.fetch_add(1, Ordering::SeqCst);
+            if let Some(gate) = &self.gate {
+                gate.notified().await;
+            }
             Ok(sync::SyncResult {
                 completed: 3,
                 added: 1,
@@ -526,7 +545,8 @@ mod tests {
         }
     }
 
-    /// A built page in a folder of its own, removed when dropped.
+    /// A built page with one asset in `dist`, next to a file the server must
+    /// never send. Removed when dropped.
     struct Site(PathBuf);
 
     impl Site {
@@ -537,9 +557,17 @@ mod tests {
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::SeqCst)
             ));
-            std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(dir.join("index.html"), "<!doctype html>").unwrap();
+            let dist = dir.join("dist");
+            std::fs::create_dir_all(dist.join("assets")).unwrap();
+            std::fs::write(dir.join("secret.txt"), "secret").unwrap();
+            std::fs::write(dist.join("index.html"), "<!doctype html>").unwrap();
+            std::fs::write(dist.join("assets/app-1.js"), "1").unwrap();
+            std::fs::write(dist.join(".hidden"), "hidden").unwrap();
             Self(dir)
+        }
+
+        fn dist(&self) -> PathBuf {
+            self.0.join("dist")
         }
     }
 
@@ -569,13 +597,14 @@ mod tests {
 
     impl Server {
         fn new(sync_secret: Option<&str>) -> Self {
+            Self::with(Fake::default(), sync_secret)
+        }
+
+        fn with(backend: Fake, sync_secret: Option<&str>) -> Self {
             let site = Site::new();
-            let state = Arc::new(AppState::new(
-                Fake::default(),
-                sync_secret.map(str::to_owned),
-            ));
+            let state = Arc::new(AppState::new(backend, sync_secret.map(str::to_owned)));
             Self {
-                router: app(state.clone(), &site.0),
+                router: app(state.clone(), &site.dist()),
                 state,
                 _site: site,
             }
@@ -671,6 +700,115 @@ mod tests {
         let res = server.post_sync(&[("authorization", "Bearer ")]).await;
         assert_eq!(res.status, StatusCode::FORBIDDEN);
         assert_eq!(server.syncs(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_second_sync_request_during_a_sync_starts_none() {
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let server = Arc::new(Server::with(
+            Fake {
+                gate: Some(gate.clone()),
+                ..Fake::default()
+            },
+            Some("s3cret"),
+        ));
+        let post = |server: Arc<Server>| async move {
+            server
+                .post_sync(&[("authorization", "Bearer s3cret")])
+                .await
+        };
+        let first = tokio::spawn(post(server.clone()));
+        while server.syncs() == 0 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(
+            post(server.clone()).await.body,
+            r#"{"busy":true,"added":0,"updated":0,"checkedAt":"2026-11-14T00:00:00Z"}"#
+        );
+        gate.notify_one();
+        assert!(first.await.unwrap().body.starts_with(r#"{"busy":false,"#));
+        assert_eq!(server.syncs(), 1);
+    }
+
+    #[tokio::test]
+    async fn documents_are_built_once_and_again_after_a_sync_that_stored_games() {
+        let server = Server::new(None);
+        let builds = || server.state.backend.builds.load(Ordering::SeqCst);
+        let res = server.get("/api/shots").await;
+        assert_eq!(res.status, StatusCode::OK);
+        assert_eq!(res.header("content-type"), Some("application/json"));
+        assert_eq!(res.header("cache-control"), Some("no-cache"));
+        assert_eq!(res.body, "[]");
+        server.get("/api/shots").await;
+        assert_eq!(builds(), 1);
+        {
+            let _running = server.state.syncing.lock().await;
+            server.state.sync().await.unwrap();
+        }
+        server.get("/api/shots").await;
+        assert_eq!(builds(), 2);
+    }
+
+    #[tokio::test]
+    async fn unknown_and_malformed_ids_answer_a_plain_404() {
+        let server = Server::new(None);
+        for uri in [
+            "/api/games/1",
+            "/api/games/abc",
+            "/api/players/-1",
+            "/api/nope",
+        ] {
+            let res = server.get(uri).await;
+            assert_eq!(res.status, StatusCode::NOT_FOUND, "{uri}");
+            assert_eq!(res.body, "Not found", "{uri}");
+        }
+    }
+
+    #[tokio::test]
+    async fn serves_the_built_page_with_its_cache_headers_and_nothing_outside_it() {
+        let server = Server::new(None);
+        let page = server.get("/").await;
+        assert_eq!(page.status, StatusCode::OK);
+        assert_eq!(page.header("content-type"), Some("text/html"));
+        assert_eq!(page.header("cache-control"), Some("no-cache"));
+        assert_eq!(page.body, "<!doctype html>");
+
+        let asset = server.get("/assets/app-1.js").await;
+        assert_eq!(
+            asset.header("cache-control"),
+            Some("public, max-age=31536000, immutable")
+        );
+        assert_eq!(asset.body, "1");
+
+        let etag = page.header("etag").unwrap();
+        let again = server
+            .send(
+                "127.0.0.1",
+                Method::GET,
+                "/",
+                &[("if-none-match", etag)],
+                String::new(),
+            )
+            .await;
+        assert_eq!(again.status, StatusCode::NOT_MODIFIED);
+
+        let missing = server.get("/assets/nope.js").await;
+        assert_eq!(missing.status, StatusCode::NOT_FOUND);
+        assert_eq!(missing.header("cache-control"), None);
+
+        for uri in [
+            "/../secret.txt",
+            "/%2e%2e/secret.txt",
+            "/..%2fsecret.txt",
+            "/assets/..%2f..%2fsecret.txt",
+            "/.hidden",
+            "/assets%00",
+        ] {
+            let res = server.get(uri).await;
+            assert_eq!(res.status, StatusCode::NOT_FOUND, "{uri}");
+            assert_ne!(res.body, "secret", "{uri}");
+            assert_ne!(res.body, "hidden", "{uri}");
+        }
     }
 
     #[tokio::test]

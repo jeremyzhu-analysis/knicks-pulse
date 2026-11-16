@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      # Installs the version and components named in rust-toolchain.toml.
+      - run: rustup toolchain install
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      # Also rewrites web/src/api and openapi.json from the structs.
+      - run: cargo test --locked
+      - name: Generated files match the structs
+        run: |
+          changed=$(git status --porcelain -- web/src/api openapi.json)
+          if [ -n "$changed" ]; then
+            echo "Run cargo test and commit what it wrote:"
+            echo "$changed"
+            exit 1
+          fi
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build

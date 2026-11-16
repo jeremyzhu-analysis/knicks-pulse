@@ -106,7 +106,9 @@ While working on the page, run `cargo run -- serve` for the API on port 3000
 and `npm run dev` for the page on Vite's port (5173); Vite forwards `/api` to
 port 3000. After changing a type the API sends (`src/api.rs`,
 `src/report/compute.rs`), run `cargo test` to regenerate `web/src/api/` and
-`openapi.json`.
+`openapi.json`, and commit both: the CI workflow (`.github/workflows/ci.yml`)
+fails when they don't match the structs. It also runs the formatter check,
+clippy, the tests, the type-check and the page build.
 
 The server listens on `127.0.0.1` only (`HOST` in `.env`). To share it with
 someone outside your network, see [Sharing through a Cloudflare tunnel](#sharing-through-a-cloudflare-tunnel). To open it from
