@@ -24,11 +24,13 @@ function seasonPanels(report: PageData, body: (season: Season) => string, open: 
   const panels = [...report.seasons].reverse();
   const on = open ?? report.current?.key;
   const buttons = panels
-    .map((s) => `<button type="button" data-pick="${s.key}" class="${s.key === on ? "on" : ""}">${e(s.label)}</button>`)
+    .map(
+      (s) => `<button type="button" data-pick="${e(s.key)}" class="${s.key === on ? "on" : ""}">${e(s.label)}</button>`,
+    )
     .join("");
   return (
     `<div class="switch">${buttons}</div>` +
-    panels.map((s) => `<div data-panel="${s.key}"${s.key === on ? "" : " hidden"}>${body(s)}</div>`).join("")
+    panels.map((s) => `<div data-panel="${e(s.key)}"${s.key === on ? "" : " hidden"}>${body(s)}</div>`).join("")
   );
 }
 
@@ -270,7 +272,7 @@ function factorsSection(report: PageData): string {
     const width = (Math.abs(d) / top) * 50;
     const show = (v: number) => (f.isPercent ? percent(v) : fixed(v));
     return (
-      `<div class="factor"><div><p>${f.label}</p><p class="note">${show(f.now)} <span class="faint">was ${show(f.was)}</span></p></div>` +
+      `<div class="factor"><div><p>${e(f.label)}</p><p class="note">${show(f.now)} <span class="faint">was ${show(f.was)}</span></p></div>` +
       `<div class="track"><i style="left:${d < 0 ? 50 - width : 50}%;width:${width}%;background:${color}"></i></div>` +
       `<b style="color:${color}">${signed(d)}</b></div>`
     );
@@ -289,7 +291,7 @@ function situationsSection(report: PageData): string {
   const lede = list
     .slice(0, 3)
     .filter((s) => s.now)
-    .map((s) => `${s.label} ${signed(s.now!.margin)}.`)
+    .map((s) => `${e(s.label)} ${signed(s.now!.margin)}.`)
     .join(" ");
   const card = (s: (typeof list)[number]) => {
     const now = s.now;
@@ -300,7 +302,7 @@ function situationsSection(report: PageData): string {
       ? `<p class="note">${record(now.wins, now.losses)} · ${now.games} g · net ${signed(now.net)}</p>`
       : `<p class="note">No games</p>`;
     const last = s.last ? `<p class="note">Last year ${signed(s.last.margin)}</p>` : "";
-    return `<article class="card"><p class="kicker">${s.label}</p>${big}${detail}${last}</article>`;
+    return `<article class="card"><p class="kicker">${e(s.label)}</p>${big}${detail}${last}</article>`;
   };
   return `<section>
   <p class="kicker">Team / Situations</p>

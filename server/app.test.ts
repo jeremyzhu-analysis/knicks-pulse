@@ -27,7 +27,7 @@ function backend(overrides: Partial<Backend> = {}): Backend & { syncs: number } 
     checkedAt: async () => "2026-11-14T00:00:00Z",
     sync: async (): Promise<SyncResult> => {
       self.syncs++;
-      return { completed: 3, added: 1, updated: 2 };
+      return { completed: 3, added: 1, updated: 2, failed: 0 };
     },
     ...overrides,
   };
@@ -68,7 +68,7 @@ test("a second sync request during a sync starts none", async () => {
   const first = post();
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual((await post()).json(), { busy: true, added: 0, updated: 0, checkedAt: "2026-11-14T00:00:00Z" });
-  finish({ completed: 1, added: 0, updated: 0 });
+  finish({ completed: 1, added: 0, updated: 0, failed: 0 });
   assert.equal((await first).json().busy, false);
 });
 
@@ -250,4 +250,28 @@ test("a request body is refused", async () => {
     payload: JSON.stringify({ padding: "x".repeat(2000) }),
   });
   assert.equal(res.statusCode, 413);
+});
+
+test("requests another site's page sends don't use up the tries at the sync secret", async () => {
+  const secret = "0123456789abcdef";
+  const { server } = await buildApp(backend(), secret, site());
+  const post = (headers: Record<string, string>) => server.inject({ method: "POST", url: "/api/sync", headers });
+  for (let i = 0; i < 8; i++) assert.equal((await post({ "sec-fetch-site": "cross-site" })).statusCode, 403);
+  assert.equal((await post({ authorization: `Bearer ${secret}`, "sec-fetch-site": "same-origin" })).statusCode, 200);
+});
+
+test("a part is only sent for the version of the file the client has", async () => {
+  const { server } = await buildApp(backend(), null, site());
+  const whole = await server.inject({ url: "/" });
+  const get = (ifRange: string) => server.inject({ url: "/", headers: { range: "bytes=0-3", "if-range": ifRange } });
+  const same = await get(String(whole.headers.etag));
+  assert.deepEqual([same.statusCode, same.body], [206, "<!do"]);
+  const other = await get('"0-0"');
+  assert.deepEqual([other.statusCode, other.body], [200, whole.body]);
+});
+
+test("a name ending in a dot names no file", async () => {
+  const { server } = await buildApp(backend(), null, site());
+  assert.equal((await server.inject({ url: "/index.html." })).statusCode, 404);
+  assert.equal((await server.inject({ url: "/index.html" })).statusCode, 200);
 });

@@ -23,8 +23,9 @@ async function main(): Promise<void> {
       try {
         const result = await syncGames(pool, new Espn(), (line) => console.log(line));
         console.log(
-          `Done. ${result.added} new games, ${result.updated} updated, ${result.completed} completed games in total.`,
+          `Done. ${result.added} new games, ${result.updated} updated, ${result.failed} failed, ${result.completed} completed games in total.`,
         );
+        if (result.failed > 0) process.exitCode = 1;
       } finally {
         await pool.end();
       }

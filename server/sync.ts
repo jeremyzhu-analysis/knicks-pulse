@@ -16,7 +16,15 @@ export type SyncResult = {
   added: number;
   /** Games that were stored before and written again. */
   updated: number;
+  /** Games that couldn't be fetched or stored; the next sync asks for them again. */
+  failed: number;
 };
+
+/** A sync gives up at this many failed games: more than a few means ESPN or the database is down. */
+const MAX_FAILED_GAMES = 3;
+
+/** For a log line: text from ESPN, or an error quoting it, without control characters. */
+const printable = (text: string) => text.replace(/\p{Cc}/gu, " ");
 
 /**
  * ESPN corrects box scores and play-by-play for a while after the final
@@ -66,26 +74,28 @@ export async function syncGames(pool: Pool, espn: Espn, log: (line: string) => v
 
   let added = 0;
   let updated = 0;
-  for (const { id, seasonYear, seasonType, note } of toFetch) {
-    let game: GameSummary;
+  let failed = 0;
+  for (const listedGame of toFetch) {
+    const { id } = listedGame;
+    let game: GameSummary | null;
     try {
-      game = await espn.gameSummary(id);
-    } catch (error) {
-      if (!isNotFound(error)) throw error;
-      // ESPN lists some finished games whose summary answers 404; its core
-      // API still has them.
-      try {
-        game = await espn.coreGameSummary(id, seasonYear, seasonType, note);
-      } catch (error) {
-        if (!isNotFound(error)) throw error;
+      game = await fetchGame(espn, listedGame);
+      if (game === null) {
         // With neither source the game stays unstored, so every later sync
         // asks for it again.
         log(`Skipped game ${id}: ESPN has no data for it.`);
         continue;
       }
+      if (!game.completed) continue;
+      await storeGame(pool, game);
+    } catch (error) {
+      // One game ESPN serves in a form that can't be read or stored must not
+      // keep the games after it out.
+      failed++;
+      if (failed >= MAX_FAILED_GAMES) throw error;
+      log(`Failed game ${id}: ${printable(error instanceof Error ? error.message : String(error))}`);
+      continue;
     }
-    if (!game.completed) continue;
-    await storeGame(pool, game);
     let verb: string;
     if (stored.has(id)) {
       updated++;
@@ -95,13 +105,32 @@ export async function syncGames(pool: Pool, espn: Espn, log: (line: string) => v
       verb = "Stored";
     }
     const day = game.startsAt.toZonedDateTimeISO(NEW_YORK).toPlainDate().toString();
-    log(`${verb} ${day} ${game.away.abbreviation} ${game.awayScore} at ${game.home.abbreviation} ${game.homeScore}`);
+    log(
+      printable(
+        `${verb} ${day} ${game.away.abbreviation} ${game.awayScore} at ${game.home.abbreviation} ${game.homeScore}`,
+      ),
+    );
   }
   await pool.execute(
     `INSERT INTO sync_status (id, checked_at) VALUES (1, UTC_TIMESTAMP())
      ON DUPLICATE KEY UPDATE checked_at = VALUES(checked_at)`,
   );
-  return { completed: listed.length, added, updated };
+  return { completed: listed.length, added, updated, failed };
+}
+
+/** The game from ESPN's site API, or from its core API when the summary answers 404; null when neither has it. */
+async function fetchGame(espn: Espn, { id, seasonYear, seasonType, note }: Listed): Promise<GameSummary | null> {
+  try {
+    return await espn.gameSummary(id);
+  } catch (error) {
+    if (!isNotFound(error)) throw error;
+  }
+  try {
+    return await espn.coreGameSummary(id, seasonYear, seasonType, note);
+  } catch (error) {
+    if (!isNotFound(error)) throw error;
+    return null;
+  }
 }
 
 /** When a sync last ran to the end, ISO 8601 in UTC. */
@@ -257,8 +286,11 @@ async function insert(
   if (!first) return;
   const row = `(${first.map(() => "?").join(", ")})`;
   const sql = `INSERT INTO ${tableAndColumns} VALUES ${rows.map(() => row).join(", ")}${suffix}`;
-  await connection.execute(sql, rows.flat());
-  // The statement's text depends on the row count, so keeping it prepared
-  // would leave one on the server for every count that ever occurs.
-  connection.unprepare(sql);
+  try {
+    await connection.execute(sql, rows.flat());
+  } finally {
+    // The statement's text depends on the row count, so keeping it prepared
+    // would leave one on the server for every count that ever occurs.
+    connection.unprepare(sql);
+  }
 }

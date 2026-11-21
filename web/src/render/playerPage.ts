@@ -74,7 +74,9 @@ export function renderPlayer(player: PlayerDetail): string {
   );
   const panels = [...player.seasons].reverse();
   const buttons = panels
-    .map((s) => `<button type="button" data-pick="${s.key}" class="${s === latest ? "on" : ""}">${e(s.label)}</button>`)
+    .map(
+      (s) => `<button type="button" data-pick="${e(s.key)}" class="${s === latest ? "on" : ""}">${e(s.label)}</button>`,
+    )
     .join("");
   return page(`<section>
   <p class="kicker">${player.position ? e(player.position) : "Player"}</p>
@@ -85,7 +87,7 @@ export function renderPlayer(player: PlayerDetail): string {
 </section>
 <section>
   <div class="switch">${buttons}</div>
-  ${panels.map((s) => `<div data-panel="${s.key}"${s === latest ? "" : " hidden"}>${seasonPanel(s)}</div>`).join("")}
+  ${panels.map((s) => `<div data-panel="${e(s.key)}"${s === latest ? "" : " hidden"}>${seasonPanel(s)}</div>`).join("")}
 </section>`);
 }
 

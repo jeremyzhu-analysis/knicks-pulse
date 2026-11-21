@@ -11,7 +11,21 @@ function origin(host: string, port: number): string {
   return `http://${host.includes(":") ? `[${host}]` : host}:${port}`;
 }
 
-function main(): void {
+/**
+ * Whether this app's server answers at `url`. cloudflared would publish
+ * whatever listens on the port, so anything else there stays private.
+ */
+async function isServing(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${url}/api/sync`, { redirect: "error", signal: AbortSignal.timeout(5000) });
+    const status: unknown = res.ok ? await res.json() : null;
+    return typeof status === "object" && status !== null && "checkedAt" in status;
+  } catch {
+    return false;
+  }
+}
+
+async function main(): Promise<void> {
   const config = loadConfig();
   if (!isLoopback(config.host)) {
     // Listening on the network as well would leave a way in that skips Cloudflare.
@@ -20,7 +34,11 @@ function main(): void {
   if (config.syncSecret === null) {
     console.error('SYNC_SECRET is empty: visitors can read the site, and "Check for new games" is off.');
   }
-  const child = spawn("cloudflared", ["tunnel", "--url", origin(config.host, config.port), ...process.argv.slice(2)], {
+  const url = origin(config.host, config.port);
+  if (!(await isServing(url))) {
+    throw new Error(`The server doesn't answer at ${url}; start it with \`npm run serve\` first.`);
+  }
+  const child = spawn("cloudflared", ["tunnel", "--url", url, ...process.argv.slice(2)], {
     stdio: "inherit",
   });
   child.on("error", (error: NodeJS.ErrnoException) => {
@@ -41,7 +59,7 @@ function main(): void {
 }
 
 try {
-  main();
+  await main();
 } catch (error) {
   console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 1;

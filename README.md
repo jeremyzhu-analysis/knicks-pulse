@@ -64,7 +64,7 @@ Run everything from the repo root: the server reads `.env` and serves
 
 ```sh
 nvm install                           # the version in .nvmrc
-npm install
+npm ci                                # the versions in package-lock.json
 cp .env.example .env                  # already points at the container
 npm run migrate                       # creates the tables
 npm run sync                          # loads two seasons of games from ESPN (first run: about 120 requests)
@@ -77,7 +77,7 @@ npm run serve                         # http://localhost:3000
 After pulling a new version:
 
 ```sh
-npm install
+npm ci
 npm run migrate                       # adds new tables and columns; keeps the data
 npm run build
 npm run serve                         # the sync at startup fetches games stored in an older format again
@@ -133,7 +133,9 @@ ESPN corrects a game for a while after it ends, so a game is also fetched
 again on every sync until 36 hours after its start. A game whose ESPN summary
 answers 404 is read from ESPN's core API instead (about 65 small requests);
 when that has nothing either, the game is skipped and asked for again on
-every sync. The time a sync last ran to the end is kept in `sync_status`. The
+every sync. A game that can't be read or stored is logged and left for the
+next sync while the games after it are still stored; at the third such game
+the sync stops. The time a sync last ran to the end is kept in `sync_status`. The
 report and game JSON are computed once and kept until a sync stores a game.
 
 ## Sharing through a Cloudflare tunnel
@@ -155,7 +157,8 @@ npm run tunnel                        # in another; prints the address
 ```
 
 `npm run tunnel` runs `cloudflared tunnel --url` with `HOST` and `PORT`
-from `.env`, and refuses to start when `HOST` isn't a loopback address.
+from `.env`, and refuses to start when `HOST` isn't a loopback address or
+the server doesn't answer there.
 Ctrl-C closes the tunnel, and the address stops working. What to know:
 
 - Anyone who has the address can read the site; there is no login. To ask

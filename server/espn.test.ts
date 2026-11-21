@@ -150,3 +150,19 @@ test("stops reading an answer that is larger than allowed", async () => {
   await assert.rejects(jsonWithin(new Response(endless), 4096, "u"), /larger than 4096 bytes/);
   assert.ok(sent < 20, `read ${sent} chunks`);
 });
+
+test("cuts names to the length their columns hold", () => {
+  const doc = summary([
+    { team: { id: "18" }, statistics: [] },
+    { team: { id: "2" }, statistics: [] },
+  ]);
+  const home = doc.header.competitions[0]!.competitors[0]!.team;
+  home.abbreviation = "N".repeat(40);
+  home.displayName = "D".repeat(400);
+  home.name = "S".repeat(400);
+  const game = parseSummary("401", doc);
+  assert.deepEqual(
+    [game.home.abbreviation.length, game.home.displayName.length, game.home.shortName.length],
+    [8, 64, 32],
+  );
+});

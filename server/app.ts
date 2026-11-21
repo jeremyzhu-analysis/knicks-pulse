@@ -1,6 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import type { Stats } from "node:fs";
+import { open, type FileHandle } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -60,8 +60,6 @@ const CONTENT_TYPES: Record<string, string> = {
   ".js": "text/javascript",
   ".css": "text/css",
   ".json": "application/json",
-  ".map": "application/json",
-  ".svg": "image/svg+xml",
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".webp": "image/webp",
@@ -70,8 +68,33 @@ const CONTENT_TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
-/** Letters, digits, "_", "-" and inner dots: no "..", no hidden file, no separator. */
-const SAFE_SEGMENT = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
+/**
+ * Letters, digits, "_", "-" and inner dots: no "..", no hidden file, no
+ * separator, and no dot at the end, which Windows drops from a name.
+ */
+const SAFE_SEGMENT = /^[A-Za-z0-9_-]([A-Za-z0-9._-]*[A-Za-z0-9_-])?$/;
+
+/**
+ * `path` opened for reading, or its index.html when it is a folder; null when
+ * neither is a file. Size and times come from the open file, so they describe
+ * the bytes that are sent even if the file is replaced meanwhile.
+ */
+async function openFile(path: string): Promise<{ file: string; handle: FileHandle; found: Stats } | null> {
+  for (const file of [path, join(path, "index.html")]) {
+    const handle = await open(file).catch(() => null);
+    if (!handle) return null;
+    try {
+      const found = await handle.stat();
+      if (found.isFile()) return { file, handle, found };
+      await handle.close();
+      if (!found.isDirectory()) return null;
+    } catch (error) {
+      await handle.close();
+      throw error;
+    }
+  }
+  return null;
+}
 
 /**
  * The bytes a Range header asks for, both ends included, or null when the
@@ -105,13 +128,9 @@ async function sendFile(request: FastifyRequest, reply: FastifyReply, root: stri
   }
   const segments = path.split("/").filter((segment) => segment !== "");
   if (!segments.every((segment) => SAFE_SEGMENT.test(segment))) return notFound(reply);
-  let file = join(root, ...segments);
-  let found = await stat(file).catch(() => null);
-  if (found?.isDirectory()) {
-    file = join(file, "index.html");
-    found = await stat(file).catch(() => null);
-  }
-  if (!found?.isFile()) return notFound(reply);
+  const opened = await openFile(join(root, ...segments));
+  if (!opened) return notFound(reply);
+  const { file, handle, found } = opened;
 
   // HTTP dates have whole seconds.
   const modified = new Date(Math.floor(found.mtimeMs / 1000) * 1000);
@@ -123,22 +142,29 @@ async function sendFile(request: FastifyRequest, reply: FastifyReply, root: stri
     noneMatch !== undefined
       ? noneMatch.split(",").some((tag) => tag.trim().replace(/^W\//, "") === etag)
       : modified.getTime() <= Date.parse(request.headers["if-modified-since"] ?? "");
-  if (unchanged) return reply.code(304).send();
+  if (unchanged) {
+    await handle.close();
+    return reply.code(304).send();
+  }
   reply.header("accept-ranges", "bytes");
-  const range = request.headers.range;
+  // A part is only sent to a client whose earlier part is of this version of the file.
+  const ifRange = request.headers["if-range"];
+  const range = ifRange === undefined || ifRange === etag ? request.headers.range : undefined;
   if (range !== undefined) {
     const part = byteRange(range, found.size);
-    if (!part)
+    if (!part) {
+      await handle.close();
       return reply.removeHeader("cache-control").code(416).header("content-range", `bytes */${found.size}`).send();
+    }
     reply
       .code(206)
       .type(CONTENT_TYPES[extname(file)] ?? "application/octet-stream")
       .header("content-range", `bytes ${part.start}-${part.end}/${found.size}`)
       .header("content-length", part.end - part.start + 1);
-    return reply.send(createReadStream(file, part));
+    return reply.send(handle.createReadStream(part));
   }
   reply.type(CONTENT_TYPES[extname(file)] ?? "application/octet-stream").header("content-length", found.size);
-  return reply.send(createReadStream(file));
+  return reply.send(handle.createReadStream());
 }
 
 /** Requests one address may make per minute: to everything, and to start a sync (wrong secrets count). */
@@ -163,6 +189,8 @@ export async function buildApp(backend: Backend, syncSecret: string | null, dist
     trustProxy: "loopback",
     // No route reads more than an empty body.
     bodyLimit: 1024,
+    // A client that opens a request and doesn't finish sending it is dropped.
+    requestTimeout: 10_000,
     // A URL that can't be decoded is refused before any route or hook sees
     // it, so this answer has to bring the security headers itself.
     frameworkErrors: (error, _request, reply) => {
@@ -283,11 +311,16 @@ export async function buildApp(backend: Backend, syncSecret: string | null, dist
         response: { 200: SyncOutcome, 401: Message, 403: Message, 429: Message, ...errors },
       },
       config: { rateLimit: { max: SYNCS_PER_MINUTE, timeWindow: "1 minute" } },
-      // After onRequest, where the rate limiter counts the attempt.
-      preParsing: async (request, reply) => {
-        // Browsers say where a request comes from; one sent by another site's page is refused.
+      // Browsers say where a request comes from; one sent by another site's
+      // page is refused. The rate limiter adds its hook after this one, so
+      // such a page can't use up the tries of the visitor whose browser it
+      // runs in.
+      onRequest: async (request, reply) => {
         const site = request.headers["sec-fetch-site"];
         if (site !== undefined && site !== "same-origin") return text(reply, 403, "Forbidden");
+      },
+      // After onRequest, where the rate limiter counts the attempt.
+      preParsing: async (request, reply) => {
         if (syncSecret === null) return text(reply, 403, "Forbidden");
         const given = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
         if (given === undefined || !sameSecret(given, syncSecret)) {

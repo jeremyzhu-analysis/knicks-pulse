@@ -232,7 +232,7 @@ export function parseSchedule(document: unknown, seasonYear: number | null, sour
       // The id goes into the URLs of the game's documents and into log lines.
       if (!GAME_ID.test(event.id))
         throw new Error(`ESPN schedule has a game id that is not a number: ${JSON.stringify(event.id)}`);
-      return { note: event.competitions?.[0]?.notes?.[0]?.headline || null, id: event.id };
+      return { note: shortened(event.competitions?.[0]?.notes?.[0]?.headline || null, MAX.note), id: event.id };
     });
   return { seasonYear: year, completedGames };
 }
@@ -248,9 +248,9 @@ export function parseSummary(gameId: string, document: unknown, source = "ESPN s
   if (!home || !away) throw new Error(`Game ${gameId} is missing a team`);
   const team = (c: CompetitorJson): Team => ({
     id: int(c.team.id),
-    abbreviation: c.team.abbreviation,
-    displayName: c.team.displayName,
-    shortName: c.team.name,
+    abbreviation: truncate(c.team.abbreviation, MAX.abbreviation),
+    displayName: truncate(c.team.displayName, MAX.displayName),
+    shortName: truncate(c.team.name, MAX.shortName),
   });
 
   const teamBoxes = json.boxscore.teams.map((t): TeamBox => {
@@ -313,8 +313,8 @@ export function parseSummary(gameId: string, document: unknown, source = "ESPN s
       if (a.starter === null) throw missing("starter");
       playerBoxes.push({
         playerId: int(athlete.id),
-        fullName: athlete.displayName,
-        position: athlete.position?.abbreviation ?? null,
+        fullName: truncate(athlete.displayName, MAX.fullName),
+        position: shortened(athlete.position?.abbreviation ?? null, MAX.position),
         teamId: int(boxSide.team.id),
         starter: a.starter,
         minutes: int(col("MIN")),
@@ -375,8 +375,8 @@ export function parseSummary(gameId: string, document: unknown, source = "ESPN s
     homeScore: int(home.score),
     awayScore: int(away.score),
     periods,
-    venue: json.gameInfo?.venue?.fullName ?? null,
-    note: json.header.gameNote,
+    venue: shortened(json.gameInfo?.venue?.fullName ?? null, MAX.venue),
+    note: shortened(json.header.gameNote, MAX.note),
     neutral: competition.neutralSite ?? false,
     attendance: attendance !== null && attendance > 0 ? attendance : null,
     teamBoxes,
@@ -443,6 +443,24 @@ export function parseClock(value: string): number {
   const [a = "", b] = value.split(":");
   return b === undefined ? number(a) : int(a) * 60 + number(b);
 }
+
+/**
+ * The longest text kept of each field: the size of its column in
+ * db/schema.sql. ESPN decides how long a name is; cut here, a long one can't
+ * fail the game's INSERT or depend on the database's SQL mode.
+ */
+export const MAX = {
+  abbreviation: 8,
+  displayName: 64,
+  shortName: 32,
+  fullName: 96,
+  position: 8,
+  venue: 128,
+  note: 128,
+} as const;
+
+/** `truncate` for a text that may be absent. */
+export const shortened = (text: string | null, max: number) => (text === null ? null : truncate(text, max));
 
 /** MySQL VARCHAR lengths count characters, not UTF-16 units. */
 export function truncate(text: string, max: number): string {

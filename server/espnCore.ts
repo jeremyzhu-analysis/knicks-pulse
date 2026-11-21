@@ -7,7 +7,7 @@
  * type counts as absent.
  */
 
-import { courtPosition, int, parseClock, parseEspnDate, truncate } from "./espn.ts";
+import { courtPosition, int, MAX, parseClock, parseEspnDate, shortened, truncate } from "./espn.ts";
 import type { GameSummary, Period, Play, PlayerBox, Team, TeamBox } from "./espn.ts";
 
 const HOST = "https://sports.core.api.espn.com/";
@@ -71,7 +71,7 @@ export async function coreGameSummary(
     const ref = at(link, "$ref");
     if (typeof ref !== "string") throw new Error("ESPN core document has no $ref");
     const url = ref.replace("http://", "https://");
-    if (!url.startsWith(HOST)) throw new Error(`ESPN core $ref points elsewhere: ${url}`);
+    if (!url.startsWith(HOST)) throw new Error(`ESPN core $ref points elsewhere: ${JSON.stringify(url)}`);
     return getJson(url);
   };
 
@@ -122,9 +122,9 @@ export function build(
   const teamId = (s: Side) => number(at(s.team, "id"));
   const team = (s: Side): Team => ({
     id: teamId(s),
-    abbreviation: text(at(s.team, "abbreviation")),
-    displayName: text(at(s.team, "displayName")),
-    shortName: text(at(s.team, "name")),
+    abbreviation: truncate(text(at(s.team, "abbreviation")), MAX.abbreviation),
+    displayName: truncate(text(at(s.team, "displayName")), MAX.displayName),
+    shortName: truncate(text(at(s.team, "name")), MAX.shortName),
   });
 
   const teamBoxes: TeamBox[] = [];
@@ -158,8 +158,8 @@ export function build(
       const position = at(at(p.athlete, "position"), "abbreviation");
       playerBoxes.push({
         playerId: number(at(p.entry, "playerId")),
-        fullName,
-        position: typeof position === "string" ? position : null,
+        fullName: truncate(fullName, MAX.fullName),
+        position: typeof position === "string" ? truncate(position, MAX.position) : null,
         teamId: teamId(s),
         starter: at(p.entry, "starter") === true,
         minutes: playerStat("minutes"),
@@ -224,8 +224,8 @@ export function build(
     homeScore: number(at(home.score, "value")),
     awayScore: number(at(away.score, "value")),
     periods,
-    venue: typeof venue === "string" ? venue : null,
-    note,
+    venue: typeof venue === "string" ? truncate(venue, MAX.venue) : null,
+    note: shortened(note, MAX.note),
     neutral: at(docs.competition, "neutralSite") === true,
     attendance: attendance !== null && attendance > 0 ? attendance : null,
     teamBoxes,
