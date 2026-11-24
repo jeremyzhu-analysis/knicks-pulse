@@ -445,6 +445,6 @@ ${hero(report)}
 ${!report.current ? "" : shots && view.tab === "shots" ? shotsSection(report, shots, view.arg) : (SECTIONS[`${view.layer}/${view.tab}`]?.(report) ?? "")}
 </main>
 <footer>
-  <p>ESPN box scores and play-by-play. ${updated}. ${report.gameCount} games. On-court splits keep a game when the lineup replay is within ${report.replayTolerance} points of the box plus-minus (${report.replayedGames} of ${report.gameCount} kept).</p>
+  <p>ESPN box scores and play-by-play. ${updated}. ${report.gameCount} game${report.gameCount === 1 ? "" : "s"}. On-court splits keep a game when the lineup replay is within ${report.replayTolerance} points of the box plus-minus (${report.replayedGames} of ${report.gameCount} kept).</p>
 </footer>`;
 }

@@ -97,6 +97,8 @@ function elapsed(m: GameMoment): number {
 
 /** The margin through a game as a stepped line: up when the Knicks lead. */
 export function flowChart(flow: GameMoment[], periods: number): string {
+  // Only the opening 0-0: a flat line would read as a game that stayed level.
+  if (flow.length < 2) return `<p class="note">No play-by-play stored for this game.</p>`;
   const total = 2880 + 300 * Math.max(0, periods - 4);
   const margins = flow.map((m) => m.us - m.them);
   const top = Math.max(5, ...margins.map(Math.abs));

@@ -1,5 +1,14 @@
 :root {
   color-scheme: dark;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1); /* enter, exit, press */
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1); /* movement on screen */
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1); /* drawers and sheets */
+}
+html {
+  /* Each control has its own :active state below. */
+  -webkit-tap-highlight-color: transparent;
+  /* iOS inflates text in landscape otherwise. */
+  -webkit-text-size-adjust: 100%;
 }
 * {
   box-sizing: border-box;
@@ -14,9 +23,35 @@ body {
 body {
   font-size: 16px;
   line-height: 1.5;
+  /* viewport-fit=cover puts the page under the notch and home indicator; the insets are 0 elsewhere. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 a {
   color: inherit;
+}
+a,
+button {
+  /* No double-tap zoom on a control, so the click isn't held back waiting for a second tap. */
+  touch-action: manipulation;
+}
+button {
+  /* A long press would select the label. */
+  -webkit-user-select: none;
+  user-select: none;
+}
+button,
+nav a,
+.gamelinks a {
+  transition: transform 160ms var(--ease-out);
+}
+button:not(:disabled):active,
+nav a:active,
+.gamelinks a:active {
+  transform: scale(0.97);
+}
+/* Links in running text and chart dots are inline or SVG, where a scale doesn't apply. */
+a:not(nav a, .gamelinks a):active {
+  opacity: 0.7;
 }
 main,
 header,
@@ -44,6 +79,11 @@ header {
 .liberty {
   width: 56px;
   height: 80px;
+}
+.mark,
+.liberty {
+  /* The line about the last check wraps instead of squeezing the artwork. */
+  flex: none;
 }
 nav {
   display: flex;
@@ -109,15 +149,20 @@ section {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 1px;
-  background: #2a2a2a;
   margin-top: 24px;
+  /* Cuts off the dividers the last column and row would draw outside the grid. */
+  overflow: hidden;
 }
 .cards {
   grid-template-columns: repeat(3, 1fr);
 }
 .tile,
 .card {
-  background: #000;
+  /* Each cell draws the dividers to its right and below, so an unfilled cell in the last row stays empty. */
+  box-shadow:
+    1px 0 #2a2a2a,
+    0 1px #2a2a2a,
+    1px 1px #2a2a2a;
   padding: 16px 16px 16px 0;
 }
 .card {
@@ -158,6 +203,10 @@ th {
 td:first-child,
 th:first-child {
   text-align: left;
+}
+.scroll td {
+  /* The table scrolls sideways, so a narrow screen must not break a score, date or name over several lines. */
+  white-space: nowrap;
 }
 .scroll {
   overflow-x: auto;
@@ -359,6 +408,15 @@ dd {
   color: #8a847c;
   cursor: default;
 }
+/* The line a check ends on fades in, so the change from "Checking…" registers. */
+#sync .settled {
+  transition: opacity 200ms var(--ease-out);
+}
+@starting-style {
+  #sync .settled {
+    opacity: 0;
+  }
+}
 .shots svg {
   max-width: 560px;
   display: block;
@@ -385,4 +443,36 @@ th button.on[data-order="asc"]::after {
   color: #a39e94;
   font-size: 13px;
   min-height: 1.5em;
+}
+/* Touch leaves :hover on after a tap, so hover styles are for a mouse only. */
+@media (hover: hover) and (pointer: fine) {
+  nav a:hover,
+  .switch button:hover,
+  th button:hover {
+    color: #f4f1ea;
+  }
+  .gamelinks a:hover {
+    background: #2a2a2a;
+  }
+  #sync button:not(:disabled):hover {
+    text-decoration-thickness: 2px;
+  }
+  /* Marks the cell or game the readout is describing. */
+  button.cell:hover {
+    outline: 1px solid #f4f1ea;
+    outline-offset: -1px;
+  }
+  a[data-tip]:hover circle {
+    stroke: #f4f1ea;
+    stroke-width: 1.5;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* A press dims instead of shrinking. */
+  button:not(:disabled):active,
+  nav a:active,
+  .gamelinks a:active {
+    transform: none;
+    opacity: 0.7;
+  }
 }
