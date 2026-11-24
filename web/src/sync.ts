@@ -3,7 +3,7 @@ import { dateTime } from "./format.ts";
 import { snapshot } from "./snapshot.ts";
 
 let checkedAt: string | null = snapshot?.checkedAt ?? null;
-let state: "idle" | "checking" | "failed" | "refused" = "idle";
+let state: "idle" | "checking" | "failed" | "refused" | "limited" = "idle";
 /** What the last check of this page load did; empty before one finishes. */
 let outcome = "";
 let onAdded: () => void = () => {};
@@ -17,57 +17,85 @@ function told(result: SyncOutcome): string {
   return "No new game.";
 }
 
-function inner(): string {
-  // An exported page has no server to ask.
-  if (snapshot) return checkedAt ? `Snapshot checked ${dateTime(checkedAt)}` : "Snapshot";
+/** What the line says about the last check. */
+function line(): string {
   const last = checkedAt ? `Checked ${dateTime(checkedAt)}` : "Not checked yet";
-  const text =
-    state === "checking"
-      ? "Checking for new games…"
-      : state === "failed"
-        ? `Check failed. ${last}`
-        : state === "refused"
-          ? `The server refused the sync secret. ${last}`
-          : `${outcome} ${last}`.trim();
-  return `${text} <button type="button" data-sync${state === "checking" ? " disabled" : ""}>Check for new games</button>`;
+  if (state === "checking") return "Checking for new games…";
+  if (state === "failed") return `Check failed. ${last}`;
+  if (state === "refused") return `The server refused this browser's sync secret. ${last}`;
+  if (state === "limited") return `Too many checks. Try again in a minute. ${last}`;
+  return `${outcome} ${last}`.trim();
 }
 
 /** The header's line about the last check, with the button that starts one. */
 export function syncControl(): string {
-  return `<span id="sync">${inner()}</span>`;
+  // An exported page has no server to ask.
+  if (snapshot) return `<span id="sync">${checkedAt ? `Snapshot checked ${dateTime(checkedAt)}` : "Snapshot"}</span>`;
+  // Only a browser that holds the secret can start a check, so only it gets the button.
+  const button = localStorage.getItem(SECRET_KEY)
+    ? ` <button type="button" data-sync${state === "checking" ? " disabled" : ""}>Check for new games</button>`
+    : "";
+  return `<span id="sync"><span>${line()}</span>${button}</span>`;
 }
 
-function paint(): void {
+/**
+ * Brings the control on screen up to date. `settled` marks the line as the
+ * end of a check, which the stylesheet fades in. The button stays the same
+ * element, so it keeps keyboard focus and finishes its press transition.
+ */
+function paint(settled = false): void {
   const control = document.getElementById("sync");
-  if (control) control.innerHTML = inner();
+  const text = control?.querySelector("span");
+  if (!text) return;
+  // A new element, because the fade only runs on one the page hasn't drawn.
+  const next = document.createElement("span");
+  next.textContent = line();
+  if (settled) next.className = "settled";
+  text.replaceWith(next);
+  const button = control?.querySelector("button");
+  if (!button) return;
+  if (localStorage.getItem(SECRET_KEY)) button.disabled = state === "checking";
+  else button.remove();
 }
 
-/** Where the browser keeps the sync secret once the reader has typed it. */
+/** Where the browser keeps the sync secret. */
 const SECRET_KEY = "knicks.syncSecret";
 
-/** The secret `POST /api/sync` asks for: the stored one, or the reader's answer to a prompt. */
-function syncSecret(): string | null {
-  const stored = localStorage.getItem(SECRET_KEY);
-  if (stored) return stored;
-  const typed = window.prompt("Sync secret (SYNC_SECRET in the server's .env)")?.trim();
-  if (!typed) return null;
-  localStorage.setItem(SECRET_KEY, typed);
-  return typed;
+/**
+ * Stores the secret of an address ending in "#sync=<secret>" and takes it out
+ * of the address bar and this history entry. That address is how the owner
+ * turns the button on in a browser. Call before the hash is read as a view.
+ */
+export function keepSecret(): void {
+  const given = /^#sync=(.+)$/.exec(location.hash)?.[1];
+  if (given === undefined || snapshot) return;
+  try {
+    localStorage.setItem(SECRET_KEY, decodeURIComponent(given));
+  } catch (error) {
+    // A stray "%" can't be decoded; the address is cleaned all the same.
+    console.error(error);
+  }
+  history.replaceState(null, "", location.pathname + location.search);
 }
 
 async function check(): Promise<void> {
   if (state === "checking") return;
-  const secret = syncSecret();
+  const secret = localStorage.getItem(SECRET_KEY);
   if (!secret) return;
   state = "checking";
   paint();
   try {
     const res = await fetch("/api/sync", { method: "POST", headers: { authorization: `Bearer ${secret}` } });
     if (res.status === 401 || res.status === 403) {
-      // The next click asks for the secret again.
+      // The button goes with it, until the owner opens the "#sync=" address again.
       localStorage.removeItem(SECRET_KEY);
       state = "refused";
-      paint();
+      paint(true);
+      return;
+    }
+    if (res.status === 429) {
+      state = "limited";
+      paint(true);
       return;
     }
     if (!res.ok) throw new Error(`/api/sync answered ${res.status}`);
@@ -80,7 +108,7 @@ async function check(): Promise<void> {
     console.error(error);
     state = "failed";
   }
-  paint();
+  paint(true);
 }
 
 /**

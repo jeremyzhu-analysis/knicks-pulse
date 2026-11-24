@@ -118,8 +118,10 @@ The server syncs once at startup and then every `SYNC_INTERVAL_MINUTES`
 (default 60, `0` means only at startup). The header's "Check for new games"
 button asks for one too (`POST /api/sync`; `GET /api/sync` tells when the
 last one finished). That request must carry `SYNC_SECRET` from `.env` as
-`Authorization: Bearer <secret>`; the page asks for the secret on the first
-click and keeps it in the browser's local storage. With `SYNC_SECRET` empty
+`Authorization: Bearer <secret>`, so the page shows the button only in a
+browser that holds the secret. To give a browser the secret, open the site
+there once with `#sync=<secret>` at the end of the address: the page keeps it
+in the browser's local storage and takes it out of the address bar. With `SYNC_SECRET` empty
 the route refuses every request; a secret shorter than 16 characters stops
 the server from starting. The
 header then says what the check did: how many new games it stored, or how
