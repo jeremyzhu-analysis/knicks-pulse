@@ -8,7 +8,7 @@ renders it in the browser.
 
 ## Stack
 
-- Node.js 26.13.1 (`.nvmrc`) runs the server in `server/` straight from its
+- Node.js 26.15.1 (`.nvmrc`) runs the server in `server/` straight from its
   TypeScript files; there is no build step for it. `server/main.ts` has four
   commands, each an npm script: `serve`, `migrate`, `sync` and `export`.
   Fastify serves `/api/report`, `/api/games/{id}`, `/api/players/{id}`,
@@ -100,6 +100,12 @@ game, every player and the shot maps) as one HTML file that opens from disk
 without a server. It inlines the page built by `npm run build` and the data
 as stored at that moment, so build and sync first. The file shows when its
 data was last checked and has no "Check for new games" button.
+
+`.github/workflows/pages.yml` builds and publishes that standalone export to
+GitHub Pages on every push to `main`, daily at 11:00 UTC, and on manual
+dispatch (set **Settings → Pages → Source: GitHub Actions** once on the repo).
+`.github/workflows/ci.yml` runs formatting, lint, typecheck, tests, and build
+on pushes and pull requests.
 
 While working on the page, run `npm run serve` for the API on port 3000
 and `npm run dev` for the page on Vite's port (5173); Vite forwards `/api` to

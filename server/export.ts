@@ -3,6 +3,7 @@
 // every document the API would serve goes in as `window.__KNICKS__`, which
 // the page reads instead of fetching.
 
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 
 import type { Pool } from "mysql2/promise";
@@ -23,12 +24,17 @@ function read(path: string, hint = ""): string {
   }
 }
 
-export async function exportSite(pool: Pool, to: string): Promise<void> {
+/** Builds the whole site as one standalone HTML document. */
+export async function renderSite(pool: Pool, dist = DIST): Promise<string> {
   const data = await loadDataset(pool, TEAM_ID);
   const values = [...documents(data)].map(([path, document]): [string, unknown] => [path, document.value]);
   const snapshot = snapshotJson(values, await checkedAt(pool));
-  const index = read(`${DIST}/index.html`, "; run `npm run build` first");
-  const html = inlineAssets(index, snapshot, (path) => read(`${DIST}${path}`));
+  const index = read(`${dist}/index.html`, "; run `npm run build` first");
+  return inlineAssets(index, snapshot, (path) => read(`${dist}${path}`));
+}
+
+export async function exportSite(pool: Pool, to: string, dist = DIST): Promise<void> {
+  const html = await renderSite(pool, dist);
   try {
     writeFileSync(to, html);
   } catch (error) {
@@ -54,12 +60,15 @@ export function snapshotJson(documents: readonly [string, unknown][], checkedAt:
 /** A file directly under /assets/, as Vite names them. */
 const ASSET_PATH = /^\/assets\/[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
 
+const sha256 = (text: string) => `'sha256-${createHash("sha256").update(text).digest("base64")}'`;
+
 export function inlineAssets(index: string, snapshot: string, read: (path: string) => string): string {
   const MARKER = '"/assets/';
   let html = "";
   let rest = index;
   let scripts = 0;
   let placed = false;
+  const scriptHashes: string[] = [];
   for (let found = rest.indexOf(MARKER); found >= 0; found = rest.indexOf(MARKER)) {
     const start = rest.lastIndexOf("<", found - 1);
     if (found === 0 || start < 0) throw new Error("index.html: /assets/ outside a tag");
@@ -73,7 +82,9 @@ export function inlineAssets(index: string, snapshot: string, read: (path: strin
     const content = read(path);
     html += rest.slice(0, start);
     if (!placed) {
-      html += `<script>window.__KNICKS__=${snapshot}</script>\n`;
+      const boot = `window.__KNICKS__=${snapshot}`;
+      scriptHashes.push(sha256(boot));
+      html += `<script>${boot}</script>\n`;
       placed = true;
     }
     let end: number;
@@ -82,7 +93,9 @@ export function inlineAssets(index: string, snapshot: string, read: (path: strin
       // "</script" inside the code, in any case, would end the element
       // early; "<\/" means the same to JavaScript in a string or a regular
       // expression.
-      html += `<script type="module">${content.replace(/<\/(script)/gi, "<\\/$1")}</script>`;
+      const safe = content.replace(/<\/(script)/gi, "<\\/$1");
+      scriptHashes.push(sha256(safe));
+      html += `<script type="module">${safe}</script>`;
       const close = tag.indexOf("</script>");
       if (close < 0) throw new Error("index.html: unclosed <script>");
       end = close + "</script>".length;
@@ -98,5 +111,10 @@ export function inlineAssets(index: string, snapshot: string, read: (path: strin
     rest = rest.slice(start + end);
   }
   if (scripts === 0) throw new Error("index.html loads no script from /assets/; run `npm run build` first");
-  return html + rest;
+  const full = html + rest;
+  const csp = `default-src 'none'; script-src ${scriptHashes.join(" ")}; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'`;
+  const head = full.indexOf("<head>");
+  if (head < 0) return full;
+  const insertAt = head + "<head>".length;
+  return `${full.slice(0, insertAt)}<meta http-equiv="Content-Security-Policy" content="${csp}" />${full.slice(insertAt)}`;
 }
