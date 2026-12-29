@@ -8,6 +8,8 @@
   },
   "scripts": {
     "dev": "vite web",
+    "dev:server": "watchexec -r -w src -w Cargo.toml -e rs,toml --stop-signal SIGTERM -- cargo run -- serve --no-sync",
+    "dev:test": "watchexec -c -w src -w Cargo.toml -e rs,toml -- cargo test --locked",
     "build": "vite build web",
     "typecheck": "tsc -p web"
   },

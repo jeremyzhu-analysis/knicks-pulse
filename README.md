@@ -108,13 +108,16 @@ dispatch (set **Settings → Pages → Source: GitHub Actions** once on the repo
 `.github/workflows/ci.yml` runs formatting, clippy, tests, generated-type
 verification, typecheck, and build on pushes and pull requests.
 
-While working on the page, run `cargo run -- serve` for the API on port 3000
-and `npm run dev` for the page on Vite's port (5173); Vite forwards `/api` to
-port 3000. After changing a type the API sends (`src/api.rs`,
-`src/report/compute.rs`), run `cargo test` to regenerate `web/src/api/` and
-`openapi.json`, and commit both: the CI workflow (`.github/workflows/ci.yml`)
-fails when they don't match the structs. It also runs the formatter check,
-clippy, the tests, the type-check and the page build.
+While working on the page, run `cargo run -- serve` (or `cargo run -- serve --no-sync`
+to skip ESPN syncs on restart) for the API on port 3000 and `npm run dev` for the
+page on Vite's port (5173); Vite forwards `/api` to port 3000. If you have
+`watchexec` installed, `npm run dev:server` auto-restarts the Rust server on
+`.rs`/`Cargo.toml` edits and `npm run dev:test` re-runs `cargo test` on save.
+After changing a type the API sends (`src/api.rs`, `src/report/`), run
+`cargo test` to regenerate `web/src/api/` and `openapi.json`, and commit both:
+the CI workflow (`.github/workflows/ci.yml`) fails when they don't match the
+structs. It also runs the formatter check, clippy, the tests, the type-check
+and the page build.
 
 The server listens on `127.0.0.1` only (`HOST` in `.env`). To open it from
 other devices on your tailnet, run `tailscale serve --bg 3000` on this machine

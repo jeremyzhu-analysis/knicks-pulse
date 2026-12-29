@@ -428,7 +428,18 @@ async fn shutdown_signal() {
     }
 }
 
-pub async fn serve(config: &Config, pool: MySqlPool) -> Result<()> {
+/// Whether `serve` runs the background ESPN sync loop on startup and on its timer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackgroundSync {
+    Enabled,
+    Disabled,
+}
+
+pub async fn serve(
+    config: &Config,
+    pool: MySqlPool,
+    background_sync: BackgroundSync,
+) -> Result<()> {
     let state = Arc::new(AppState::new(
         Live {
             pool,
@@ -447,15 +458,18 @@ pub async fn serve(config: &Config, pool: MySqlPool) -> Result<()> {
         );
     }
 
-    let syncing = tokio::spawn(sync_loop(state.clone(), config.sync_interval_minutes));
+    let syncing = (background_sync == BackgroundSync::Enabled)
+        .then(|| tokio::spawn(sync_loop(state.clone(), config.sync_interval_minutes)));
     let service =
         app(state.clone(), Path::new(DIST)).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, service)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     // A sync cut off here rolls back its open transaction.
-    syncing.abort();
-    let _ = syncing.await;
+    if let Some(syncing) = syncing {
+        syncing.abort();
+        let _ = syncing.await;
+    }
     state.backend.pool.close().await;
     Ok(())
 }
