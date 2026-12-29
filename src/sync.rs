@@ -1,17 +1,19 @@
 use std::collections::{HashMap, HashSet};
+use std::future::Future;
 
 use anyhow::Result;
 use sqlx::mysql::MySqlPool;
 use sqlx::{MySql, QueryBuilder, Transaction};
 
 use crate::config::TEAM_SLUG;
-use crate::espn::{Espn, EspnHttpError, GameSummary, PLAYOFFS, REGULAR_SEASON};
+use crate::espn::{Espn, EspnHttpError, GameSummary, SeasonType};
 use crate::report::dates::new_york;
 
 /// Version of what `store_game` writes for a game. Raise it when a stored game
 /// gains data that only ESPN can supply.
 const STORE_FORMAT: u8 = 2;
 
+#[derive(Debug, PartialEq, Eq)]
 pub struct SyncResult {
     pub completed: usize,
     /// Games stored for the first time.
@@ -42,22 +44,24 @@ const SETTLE_HOURS: u8 = 36;
 /// STORE_FORMAT, or that started within SETTLE_HOURS. Callers must not run two
 /// syncs at once.
 pub async fn sync_games(pool: &MySqlPool, espn: &Espn, log: impl Fn(&str)) -> Result<SyncResult> {
-    let current = espn.schedule(TEAM_SLUG, None, REGULAR_SEASON).await?;
+    let current = espn.schedule(TEAM_SLUG, None, SeasonType::Regular).await?;
     let year = current.season_year;
     let schedules = [
-        (REGULAR_SEASON, current),
+        (SeasonType::Regular, current),
         (
-            PLAYOFFS,
-            espn.schedule(TEAM_SLUG, Some(year), PLAYOFFS).await?,
-        ),
-        (
-            REGULAR_SEASON,
-            espn.schedule(TEAM_SLUG, Some(year - 1), REGULAR_SEASON)
+            SeasonType::Playoffs,
+            espn.schedule(TEAM_SLUG, Some(year), SeasonType::Playoffs)
                 .await?,
         ),
         (
-            PLAYOFFS,
-            espn.schedule(TEAM_SLUG, Some(year - 1), PLAYOFFS).await?,
+            SeasonType::Regular,
+            espn.schedule(TEAM_SLUG, Some(year - 1), SeasonType::Regular)
+                .await?,
+        ),
+        (
+            SeasonType::Playoffs,
+            espn.schedule(TEAM_SLUG, Some(year - 1), SeasonType::Playoffs)
+                .await?,
         ),
     ];
     let mut seen = HashSet::new();
@@ -101,62 +105,31 @@ pub async fn sync_games(pool: &MySqlPool, espn: &Espn, log: impl Fn(&str)) -> Re
     ));
 
     let new_york = new_york()?;
-    let (mut added, mut updated, mut failed) = (0, 0, 0);
-    for listed in to_fetch {
-        let id = &listed.id;
-        let fetched = async {
-            let game = match fetch_game(espn, listed).await? {
-                Some(game) => game,
-                None => return Ok(None),
+    let counts = sync_batch(
+        &to_fetch,
+        &stored,
+        |listed| async {
+            let Some(game) = fetch_game(espn, listed).await? else {
+                return Ok(None);
             };
             if !game.completed {
                 return Ok(None);
             }
             store_game(pool, &game).await?;
-            Ok::<_, anyhow::Error>(Some(game))
-        }
-        .await;
-        let game = match fetched {
-            Ok(Some(game)) => game,
-            Ok(None) => {
-                // Skipped (neither source had it, or not completed yet).
-                if !stored.contains_key(id) {
-                    log(&format!("Skipped game {id}: ESPN has no data for it."));
-                }
-                continue;
-            }
-            Err(error) => {
-                // One game ESPN serves in a form that can't be read or stored
-                // must not keep the games after it out.
-                failed += 1;
-                if failed >= MAX_FAILED_GAMES {
-                    return Err(error);
-                }
-                log(&format!(
-                    "Failed game {id}: {}",
-                    printable(&format!("{error:#}"))
-                ));
-                continue;
-            }
-        };
-        let verb = if stored.contains_key(id) {
-            updated += 1;
-            "Updated"
-        } else {
-            added += 1;
-            "Stored"
-        };
-        log(&printable(&format!(
-            "{verb} {} {} {} at {} {}",
-            game.starts_at
-                .to_zoned(new_york.clone())
-                .strftime("%Y-%m-%d"),
-            game.away.abbreviation,
-            game.away_score,
-            game.home.abbreviation,
-            game.home_score
-        )));
-    }
+            Ok(Some(format!(
+                "{} {} {} at {} {}",
+                game.starts_at
+                    .to_zoned(new_york.clone())
+                    .strftime("%Y-%m-%d"),
+                game.away.abbreviation,
+                game.away_score,
+                game.home.abbreviation,
+                game.home_score
+            )))
+        },
+        &log,
+    )
+    .await?;
     sqlx::query(
         "INSERT INTO sync_status (id, checked_at) VALUES (1, UTC_TIMESTAMP())
          ON DUPLICATE KEY UPDATE checked_at = VALUES(checked_at)",
@@ -165,10 +138,65 @@ pub async fn sync_games(pool: &MySqlPool, espn: &Espn, log: impl Fn(&str)) -> Re
     .await?;
     Ok(SyncResult {
         completed: listed.len(),
-        added,
-        updated,
-        failed,
+        added: counts.added,
+        updated: counts.updated,
+        failed: counts.failed,
     })
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct BatchCounts {
+    added: usize,
+    updated: usize,
+    failed: usize,
+}
+
+/// Runs `sync_one` for each listed game, logging skips and up to
+/// `MAX_FAILED_GAMES - 1` per-game failures before aborting.
+async fn sync_batch<'a, F, Fut>(
+    to_fetch: &[&'a Listed],
+    stored: &HashMap<String, bool>,
+    mut sync_one: F,
+    log: impl Fn(&str),
+) -> Result<BatchCounts>
+where
+    F: FnMut(&'a Listed) -> Fut,
+    Fut: Future<Output = Result<Option<String>>>,
+{
+    let mut counts = BatchCounts::default();
+    for &listed in to_fetch {
+        let id = &listed.id;
+        match sync_one(listed).await {
+            Ok(Some(summary)) => {
+                let verb = if stored.contains_key(id) {
+                    counts.updated += 1;
+                    "Updated"
+                } else {
+                    counts.added += 1;
+                    "Stored"
+                };
+                log(&printable(&format!("{verb} {summary}")));
+            }
+            Ok(None) => {
+                if !stored.contains_key(id) {
+                    log(&format!("Skipped game {id}: ESPN has no data for it."));
+                }
+            }
+            Err(error) => {
+                // One game ESPN serves in a form that can't be read or stored
+                // must not keep the games after it out.
+                counts.failed += 1;
+                if counts.failed >= MAX_FAILED_GAMES {
+                    return Err(error);
+                }
+                log(&format!(
+                    "Failed game {id}: {}",
+                    printable(&format!("{error:#}"))
+                ));
+            }
+        }
+    }
+    Ok(counts)
 }
 
 /// The game from ESPN's site API, or from its core API when the summary
@@ -181,7 +209,7 @@ async fn fetch_game(espn: &Espn, listed: &Listed) -> Result<Option<GameSummary>>
             .core_game_summary(
                 id,
                 listed.season_year.into(),
-                listed.season_type.into(),
+                listed.season_type.as_u8().into(),
                 listed.note.clone(),
             )
             .await
@@ -207,7 +235,7 @@ pub async fn checked_at(pool: &MySqlPool) -> Result<Option<String>> {
 struct Listed {
     id: String,
     season_year: i32,
-    season_type: u8,
+    season_type: SeasonType,
     note: Option<String>,
 }
 
@@ -346,4 +374,81 @@ async fn insert<'a, T>(
     q.push_values(rows, push_row);
     q.build().execute(&mut **tx).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use anyhow::anyhow;
+
+    use super::*;
+
+    fn listed(id: &str) -> Listed {
+        Listed {
+            id: id.into(),
+            season_year: 2027,
+            season_type: SeasonType::Regular,
+            note: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_game_that_cant_be_read_doesnt_keep_the_games_after_it_out() {
+        let games = [listed("1"), listed("2"), listed("3")];
+        let refs: Vec<&Listed> = games.iter().collect();
+        let stored = HashMap::from([("3".to_string(), false)]);
+        let logs = RefCell::new(Vec::new());
+        let counts = sync_batch(
+            &refs,
+            &stored,
+            |g| {
+                let id = g.id.clone();
+                async move {
+                    if id == "1" {
+                        return Err(anyhow!("bad\n\x1b[31mjson"));
+                    }
+                    Ok(Some(format!("game {id}")))
+                }
+            },
+            |line| logs.borrow_mut().push(line.to_string()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            counts,
+            BatchCounts {
+                added: 1,
+                updated: 1,
+                failed: 1
+            }
+        );
+        let logs = logs.into_inner();
+        assert_eq!(logs.len(), 3);
+        assert!(logs[0].starts_with("Failed game 1: bad"));
+        assert!(!logs[0].chars().any(char::is_control));
+        assert_eq!(logs[1], "Stored game 2");
+        assert_eq!(logs[2], "Updated game 3");
+    }
+
+    #[tokio::test]
+    async fn a_sync_gives_up_when_several_games_fail() {
+        let games = [listed("1"), listed("2"), listed("3"), listed("4")];
+        let refs: Vec<&Listed> = games.iter().collect();
+        let seen = RefCell::new(Vec::new());
+        let err = sync_batch(
+            &refs,
+            &HashMap::new(),
+            |g| {
+                let id = g.id.clone();
+                seen.borrow_mut().push(id);
+                async { Err(anyhow!("upstream down")) }
+            },
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("upstream down"));
+        assert_eq!(seen.into_inner(), vec!["1", "2", "3"]);
+    }
 }

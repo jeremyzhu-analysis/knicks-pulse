@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::future::Future;
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -26,6 +26,7 @@ use tower_http::set_header::SetResponseHeader;
 
 use crate::config::{Config, TEAM_ID, is_loopback};
 use crate::espn::Espn;
+use crate::rate_limit::{RateLimit, client_address};
 use crate::report::load::load_dataset;
 use crate::{api, sync};
 
@@ -36,7 +37,6 @@ pub const DIST: &str = "web/dist";
 /// sync (wrong secrets count).
 const REQUESTS_PER_MINUTE: u32 = 300;
 const SYNCS_PER_MINUTE: u32 = 5;
-const RATE_WINDOW: Duration = Duration::from_secs(60);
 
 /// No route reads more than an empty body.
 const BODY_LIMIT: usize = 1024;
@@ -84,83 +84,6 @@ impl Backend for Live {
     async fn sync(&self) -> Result<sync::SyncResult> {
         sync::sync_games(&self.pool, &self.espn, |line| println!("[sync] {line}")).await
     }
-}
-
-/// Where one address stands in its minute.
-struct Budget {
-    limit: u32,
-    remaining: u32,
-    /// Seconds until the minute ends, rounded up.
-    reset: u64,
-    exceeded: bool,
-}
-
-/// At most `max` requests per address in a minute that starts with the
-/// address's first request.
-struct RateLimit {
-    max: u32,
-    /// Start of the running minute and the requests counted in it.
-    hits: std::sync::Mutex<HashMap<IpAddr, (Instant, u32)>>,
-}
-
-impl RateLimit {
-    /// Above this many addresses, the ones whose minute has ended are dropped.
-    const PRUNE_ABOVE: usize = 5000;
-
-    fn new(max: u32) -> Self {
-        Self {
-            max,
-            hits: std::sync::Mutex::new(HashMap::new()),
-        }
-    }
-
-    /// Counts a request from `address`.
-    fn hit(&self, address: IpAddr, now: Instant) -> Budget {
-        let mut hits = self
-            .hits
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if hits.len() > Self::PRUNE_ABOVE {
-            hits.retain(|_, (started, _)| now.duration_since(*started) < RATE_WINDOW);
-        }
-        let (started, count) = hits.entry(address).or_insert((now, 0));
-        if now.duration_since(*started) >= RATE_WINDOW {
-            (*started, *count) = (now, 0);
-        }
-        *count = count.saturating_add(1);
-        let left = RATE_WINDOW - now.duration_since(*started);
-        Budget {
-            limit: self.max,
-            remaining: self.max.saturating_sub(*count),
-            reset: left.as_millis().div_ceil(1000) as u64,
-            exceeded: *count > self.max,
-        }
-    }
-}
-
-/// The visitor's address. A tunnel or reverse proxy on this machine connects
-/// from loopback and names the visitor in X-Forwarded-For; only then is that
-/// header believed, read from the right until the first address that isn't
-/// this machine's. An entry the visitor wrote themselves sits further left.
-fn client_address(peer: IpAddr, headers: &HeaderMap) -> IpAddr {
-    let forwarded = headers
-        .get_all("x-forwarded-for")
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(','))
-        .map(str::trim)
-        .rev();
-    let mut address = peer.to_canonical();
-    for entry in forwarded {
-        if !address.is_loopback() {
-            break;
-        }
-        match entry.parse::<IpAddr>() {
-            Ok(next) => address = next.to_canonical(),
-            Err(_) => break,
-        }
-    }
-    address
 }
 
 struct AppState<B> {
@@ -539,6 +462,7 @@ pub async fn serve(config: &Config, pool: MySqlPool) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::net::IpAddr;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -951,33 +875,6 @@ mod tests {
         assert_eq!(limited.status, StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(limited.header("x-ratelimit-remaining"), Some("0"));
         assert!(limited.header("retry-after").is_some());
-    }
-
-    #[test]
-    fn a_new_minute_starts_a_new_budget() {
-        let limit = RateLimit::new(2);
-        let address: IpAddr = "203.0.113.1".parse().unwrap();
-        let start = Instant::now();
-        assert!(!limit.hit(address, start).exceeded);
-        assert!(!limit.hit(address, start).exceeded);
-        let third = limit.hit(address, start + Duration::from_millis(59_500));
-        assert!(third.exceeded);
-        assert_eq!(third.reset, 1);
-        assert!(!limit.hit(address, start + RATE_WINDOW).exceeded);
-    }
-
-    #[test]
-    fn the_forwarded_header_counts_only_from_loopback() {
-        let address = |peer: &str, forwarded: &str| {
-            let mut headers = HeaderMap::new();
-            headers.insert("x-forwarded-for", forwarded.parse().unwrap());
-            client_address(peer.parse().unwrap(), &headers).to_string()
-        };
-        assert_eq!(address("127.0.0.1", "10.9.9.9, 203.0.113.1"), "203.0.113.1");
-        assert_eq!(address("::1", "203.0.113.1, 127.0.0.1"), "203.0.113.1");
-        assert_eq!(address("::ffff:127.0.0.1", "203.0.113.1"), "203.0.113.1");
-        assert_eq!(address("198.51.100.7", "203.0.113.1"), "198.51.100.7");
-        assert_eq!(address("127.0.0.1", "127.0.0.1"), "127.0.0.1");
     }
 
     #[tokio::test]

@@ -5,7 +5,7 @@ use jiff::Timestamp;
 use sqlx::FromRow;
 use sqlx::mysql::MySqlPool;
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct BoxScore {
     pub fgm: i32,
     pub fga: i32,
@@ -19,6 +19,7 @@ pub struct BoxScore {
     pub pts_off_tov: i32,
 }
 
+#[derive(Debug)]
 pub struct PlayerGame {
     pub player_id: u32,
     pub full_name: String,
@@ -41,6 +42,7 @@ pub struct PlayerGame {
     pub plus_minus: i32,
 }
 
+#[derive(Debug)]
 pub struct PlayRow {
     pub period: i32,
     pub clock_seconds: f64,
@@ -60,6 +62,7 @@ pub struct PlayRow {
     pub position: Option<(i16, i16)>,
 }
 
+#[derive(Debug)]
 pub struct Opponent {
     pub id: u32,
     pub abbreviation: String,
@@ -67,6 +70,7 @@ pub struct Opponent {
 }
 
 /// One game seen from the report team's side.
+#[derive(Debug)]
 pub struct Game {
     pub id: String,
     pub season_year: i32,
@@ -93,6 +97,7 @@ pub struct Game {
     pub plays: Vec<PlayRow>,
 }
 
+#[derive(Debug)]
 pub struct Dataset {
     pub games: Vec<Game>,
     pub synced_at: Option<Timestamp>,

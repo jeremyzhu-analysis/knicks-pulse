@@ -28,8 +28,19 @@ pub(crate) const MAX_NOTE: usize = 128;
 pub(crate) const MAX_TYPE_TEXT: usize = 64;
 pub(crate) const MAX_PLAY_TEXT: usize = 255;
 
-pub const REGULAR_SEASON: u8 = 2;
-pub const PLAYOFFS: u8 = 3;
+/// ESPN's NBA season type parameter (`seasontype`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum SeasonType {
+    Regular = 2,
+    Playoffs = 3,
+}
+
+impl SeasonType {
+    pub const fn as_u8(self) -> u8 {
+        self as u8
+    }
+}
 
 /// ESPN's id of a game: 1–20 ASCII digits, no leading zero.
 pub(crate) fn is_valid_game_id(id: &str) -> bool {
@@ -53,6 +64,7 @@ impl fmt::Display for EspnHttpError {
 
 impl std::error::Error for EspnHttpError {}
 
+#[derive(Debug, Clone)]
 pub struct Espn {
     http: reqwest::Client,
 }
@@ -106,9 +118,12 @@ impl Espn {
         &self,
         team_slug: &str,
         season_year: Option<i32>,
-        season_type: u8,
+        season_type: SeasonType,
     ) -> Result<Schedule> {
-        let mut url = format!("{BASE}/teams/{team_slug}/schedule?seasontype={season_type}");
+        let mut url = format!(
+            "{BASE}/teams/{team_slug}/schedule?seasontype={}",
+            season_type.as_u8()
+        );
         if let Some(year) = season_year {
             url.push_str(&format!("&season={year}"));
         }
@@ -188,17 +203,20 @@ fn parse_schedule(json: ScheduleJson, season_year: Option<i32>) -> Result<Schedu
     })
 }
 
+#[derive(Debug)]
 pub struct Schedule {
     pub season_year: i32,
     pub completed_games: Vec<ScheduleGame>,
 }
 
+#[derive(Debug)]
 pub struct ScheduleGame {
     pub id: String,
     /// The playoff series and game, as in "East 1st Round - Game 7".
     pub note: Option<String>,
 }
 
+#[derive(Debug)]
 pub struct Team {
     pub id: i64,
     pub abbreviation: String,
@@ -206,6 +224,7 @@ pub struct Team {
     pub short_name: String,
 }
 
+#[derive(Debug)]
 pub struct TeamBox {
     pub team_id: i64,
     pub pts: i64,
@@ -226,6 +245,7 @@ pub struct TeamBox {
     pub pts_off_tov: i64,
 }
 
+#[derive(Debug)]
 pub struct PlayerBox {
     pub player_id: i64,
     pub full_name: String,
@@ -250,6 +270,7 @@ pub struct PlayerBox {
     pub plus_minus: i64,
 }
 
+#[derive(Debug)]
 pub struct Play {
     pub period: i64,
     pub clock_seconds: f64,
@@ -269,12 +290,14 @@ pub struct Play {
     pub position: Option<(i16, i16)>,
 }
 
+#[derive(Debug)]
 pub struct Period {
     pub team_id: i64,
     pub period: i64,
     pub pts: i64,
 }
 
+#[derive(Debug)]
 pub struct GameSummary {
     pub id: String,
     pub completed: bool,
@@ -438,7 +461,7 @@ fn parse_summary(game_id: &str, json: SummaryJson) -> Result<GameSummary> {
                 .enumerate()
                 .map(move |(i, l)| Period {
                     team_id,
-                    period: i as i64 + 1,
+                    period: i64::try_from(i).unwrap_or(0) + 1,
                     pts: int(l.display_value.as_deref()),
                 })
         })

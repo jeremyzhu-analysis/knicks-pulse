@@ -10,6 +10,7 @@ use crate::report::load::{Game, PlayRow};
 /// plus-minus is further than this from the box score.
 pub const REPLAY_TOLERANCE: i32 = 8;
 
+#[derive(Debug)]
 pub struct LineupTotals {
     /// Ascending player ids.
     pub players: Vec<u32>,
@@ -19,13 +20,14 @@ pub struct LineupTotals {
 }
 
 /// A player's time on the floor in one period.
-#[derive(Default, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy)]
 pub struct FloorPeriod {
     pub seconds: f64,
     pub pts_for: i32,
     pub pts_against: i32,
 }
 
+#[derive(Debug)]
 pub struct Replay {
     pub ok: bool,
     /// In order of first appearance; float sums depend on it.
@@ -297,15 +299,20 @@ pub fn replay_game(game: &Game) -> Replay {
         }
     }
     let mut periods: HashMap<u32, Vec<FloorPeriod>> = HashMap::new();
+    let period_count = usize::try_from(game.periods).unwrap_or(0);
     for (period, lineup, totals) in &by_period.list {
+        let Some(index) = period.checked_sub(1).and_then(|p| usize::try_from(p).ok()) else {
+            continue;
+        };
         for &id in &lineups.list[*lineup].players {
             let of_player = periods
                 .entry(id)
-                .or_insert_with(|| vec![FloorPeriod::default(); game.periods.max(0) as usize]);
-            let slot = &mut of_player[*period as usize - 1];
-            slot.seconds += totals.seconds;
-            slot.pts_for += totals.pts_for;
-            slot.pts_against += totals.pts_against;
+                .or_insert_with(|| vec![FloorPeriod::default(); period_count]);
+            if let Some(slot) = of_player.get_mut(index) {
+                slot.seconds += totals.seconds;
+                slot.pts_for += totals.pts_for;
+                slot.pts_against += totals.pts_against;
+            }
         }
     }
     Replay {

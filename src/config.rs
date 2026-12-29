@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::env;
+use std::fmt;
 use std::fs;
 use std::net::IpAddr;
 use std::str::FromStr;
@@ -26,6 +27,21 @@ pub struct Config {
     pub sync_interval_minutes: u64,
     /// What `POST /api/sync` must present; `None` turns that route off.
     pub sync_secret: Option<String>,
+}
+
+impl fmt::Debug for Config {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Config")
+            .field("database_url", &"<redacted>")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("sync_interval_minutes", &self.sync_interval_minutes)
+            .field(
+                "sync_secret",
+                &self.sync_secret.as_ref().map(|_| "<redacted>"),
+            )
+            .finish()
+    }
 }
 
 impl Config {
@@ -136,5 +152,21 @@ mod tests {
         for host in ["0.0.0.0", "192.168.1.5", "::", "example.com"] {
             assert!(!is_loopback(host), "{host}");
         }
+    }
+
+    #[test]
+    fn debug_redacts_secrets() {
+        let cfg = super::Config {
+            database_url: "mysql://knicks:super-secret-db-pass@127.0.0.1:3307/knicks".into(),
+            host: "127.0.0.1".into(),
+            port: 3000,
+            sync_interval_minutes: 60,
+            sync_secret: Some("super-secret-sync-token".into()),
+        };
+        let rendered = format!("{cfg:?}");
+        assert!(!rendered.contains("super-secret-db-pass"));
+        assert!(!rendered.contains("super-secret-sync-token"));
+        assert!(rendered.contains("127.0.0.1"));
+        assert!(rendered.contains("<redacted>"));
     }
 }

@@ -6,6 +6,7 @@ mod espn_core;
 mod export;
 #[cfg(test)]
 mod openapi;
+mod rate_limit;
 mod report;
 mod server;
 mod sync;

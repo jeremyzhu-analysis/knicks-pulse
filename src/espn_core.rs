@@ -237,7 +237,7 @@ fn build(
         {
             periods.push(Period {
                 team_id: team_id(s),
-                period: i as i64 + 1,
+                period: i64::try_from(i).unwrap_or(0) + 1,
                 pts: number(&line["value"]),
             });
         }

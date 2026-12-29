@@ -222,7 +222,8 @@ Other free sources checked:
 ```
 db/schema.sql          tables (datetimes in UTC)
 src/main.rs            the knicks commands: serve, migrate, sync, export
-src/server.rs          HTTP server, sync secret, rate limits, JSON cache, sync timer
+src/server.rs          HTTP server, sync secret, JSON cache, sync timer
+src/rate_limit.rs      per-address rate limits and proxy-aware client IP extraction
 src/openapi.rs         writes openapi.json
 openapi.json           the API's contract, generated
 src/export.rs          the site as one HTML file
