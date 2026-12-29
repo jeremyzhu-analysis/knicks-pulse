@@ -1,0 +1,2201 @@
+{
+  "components": {
+    "schemas": {
+      "Champion": {
+        "description": "A stored season that ended with the title.",
+        "properties": {
+          "losses": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "opponent": {
+            "type": "string"
+          },
+          "wins": {
+            "description": "The Finals.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "losses",
+          "opponent",
+          "wins"
+        ],
+        "type": "object"
+      },
+      "Factor": {
+        "properties": {
+          "higherHelps": {
+            "description": "True when a higher value is good for the report team.",
+            "type": "boolean"
+          },
+          "isPercent": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "now": {
+            "format": "double",
+            "type": "number"
+          },
+          "was": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "higherHelps",
+          "isPercent",
+          "label",
+          "now",
+          "was"
+        ],
+        "type": "object"
+      },
+      "Factors": {
+        "properties": {
+          "defense": {
+            "items": {
+              "$ref": "#/components/schemas/Factor"
+            },
+            "type": "array"
+          },
+          "offense": {
+            "items": {
+              "$ref": "#/components/schemas/Factor"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "defense",
+          "offense"
+        ],
+        "type": "object"
+      },
+      "Game": {
+        "description": "One game seen from the report team's side.",
+        "properties": {
+          "attendance": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "defense": {
+            "format": "double",
+            "type": "number"
+          },
+          "home": {
+            "description": "True for the designated home team, also at a neutral site.",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "neutral": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "offense": {
+            "description": "Points per 100 possessions in this game.",
+            "format": "double",
+            "type": "number"
+          },
+          "oppPts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "opponent": {
+            "$ref": "#/components/schemas/Opponent"
+          },
+          "periods": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "startsAt": {
+            "description": "ISO 8601 in UTC.",
+            "type": "string"
+          },
+          "themByPeriod": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "usByPeriod": {
+            "description": "Points by period, index 0 is Q1.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "venue": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "attendance",
+          "defense",
+          "home",
+          "id",
+          "neutral",
+          "note",
+          "offense",
+          "oppPts",
+          "opponent",
+          "periods",
+          "pts",
+          "startsAt",
+          "themByPeriod",
+          "usByPeriod",
+          "venue"
+        ],
+        "type": "object"
+      },
+      "GameDetail": {
+        "description": "One game seen from the report team's side.",
+        "properties": {
+          "attendance": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "defense": {
+            "format": "double",
+            "type": "number"
+          },
+          "flow": {
+            "description": "The score after every play that changed it, starting at 0-0.",
+            "items": {
+              "$ref": "#/components/schemas/GameMoment"
+            },
+            "type": "array"
+          },
+          "home": {
+            "description": "True for the designated home team, also at a neutral site.",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "neutral": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "offense": {
+            "description": "Points per 100 possessions in this game.",
+            "format": "double",
+            "type": "number"
+          },
+          "oppPts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "opponent": {
+            "$ref": "#/components/schemas/Opponent"
+          },
+          "opponents": {
+            "items": {
+              "$ref": "#/components/schemas/GamePlayer"
+            },
+            "type": "array"
+          },
+          "periods": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "players": {
+            "items": {
+              "$ref": "#/components/schemas/GamePlayer"
+            },
+            "type": "array"
+          },
+          "pts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "replayTolerance": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "replayed": {
+            "description": "False when the lineup replay is too far from the box score to show stints.",
+            "type": "boolean"
+          },
+          "startsAt": {
+            "description": "ISO 8601 in UTC.",
+            "type": "string"
+          },
+          "them": {
+            "$ref": "#/components/schemas/GameSide"
+          },
+          "themByPeriod": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "us": {
+            "$ref": "#/components/schemas/GameSide"
+          },
+          "usByPeriod": {
+            "description": "Points by period, index 0 is Q1.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "venue": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "attendance",
+          "defense",
+          "flow",
+          "home",
+          "id",
+          "neutral",
+          "note",
+          "offense",
+          "oppPts",
+          "opponent",
+          "opponents",
+          "periods",
+          "players",
+          "pts",
+          "replayTolerance",
+          "replayed",
+          "startsAt",
+          "them",
+          "themByPeriod",
+          "us",
+          "usByPeriod",
+          "venue"
+        ],
+        "type": "object"
+      },
+      "GameMoment": {
+        "description": "A point in a game, with the score from the report team's side.",
+        "properties": {
+          "clockSeconds": {
+            "description": "Seconds left in the period.",
+            "format": "double",
+            "type": "number"
+          },
+          "period": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "them": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "us": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "clockSeconds",
+          "period",
+          "them",
+          "us"
+        ],
+        "type": "object"
+      },
+      "GamePlayer": {
+        "properties": {
+          "ast": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "blk": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "gameScore": {
+            "format": "double",
+            "type": "number"
+          },
+          "id": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "minutes": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "plusMinus": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pointsByPeriod": {
+            "description": "Points by period, index 0 is Q1; null when the play-by-play doesn't\nadd up to the player's points.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "position": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reb": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "starter": {
+            "type": "boolean"
+          },
+          "stints": {
+            "description": "Empty for an opponent, and when the game's replay didn't hold up.",
+            "items": {
+              "$ref": "#/components/schemas/Stint"
+            },
+            "type": "array"
+          },
+          "stl": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "tov": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "ts": {
+            "description": "Null without a shot or free throw.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ast",
+          "blk",
+          "gameScore",
+          "id",
+          "minutes",
+          "name",
+          "plusMinus",
+          "pointsByPeriod",
+          "position",
+          "pts",
+          "reb",
+          "starter",
+          "stints",
+          "stl",
+          "tov",
+          "ts"
+        ],
+        "type": "object"
+      },
+      "GameSide": {
+        "description": "One team's game: the four factors and where its points came from.",
+        "properties": {
+          "efg": {
+            "format": "double",
+            "type": "number"
+          },
+          "fastBreak": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "ftr": {
+            "format": "double",
+            "type": "number"
+          },
+          "largestLead": {
+            "description": "From the play-by-play; 0 for a team that never led.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "offTov": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "orb": {
+            "format": "double",
+            "type": "number"
+          },
+          "paint": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "tov": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "efg",
+          "fastBreak",
+          "ftr",
+          "largestLead",
+          "offTov",
+          "orb",
+          "paint",
+          "tov"
+        ],
+        "type": "object"
+      },
+      "Headline": {
+        "description": "What the hero leads with: the number that moved most since last season.",
+        "oneOf": [
+          {
+            "description": "No last season to compare with.",
+            "properties": {
+              "games": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "kind": {
+                "const": "games",
+                "type": "string"
+              }
+            },
+            "required": [
+              "games",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Points per 100 possessions scored, against last season.",
+            "properties": {
+              "change": {
+                "format": "double",
+                "type": "number"
+              },
+              "kind": {
+                "const": "offense",
+                "type": "string"
+              }
+            },
+            "required": [
+              "change",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Points per 100 possessions allowed, against last season.",
+            "properties": {
+              "change": {
+                "format": "double",
+                "type": "number"
+              },
+              "kind": {
+                "const": "defense",
+                "type": "string"
+              }
+            },
+            "required": [
+              "change",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "const": "quarter",
+                "type": "string"
+              },
+              "margin": {
+                "format": "double",
+                "type": "number"
+              },
+              "quarter": {
+                "format": "int32",
+                "type": "integer"
+              },
+              "was": {
+                "format": "double",
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "margin",
+              "quarter",
+              "was"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Nothing moved by a full point.",
+            "properties": {
+              "kind": {
+                "const": "net",
+                "type": "string"
+              },
+              "net": {
+                "format": "double",
+                "type": "number"
+              },
+              "was": {
+                "format": "double",
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "net",
+              "was"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "Impact": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ImpactKind"
+          },
+          "tone": {
+            "$ref": "#/components/schemas/ImpactTone"
+          }
+        },
+        "required": [
+          "kind",
+          "tone"
+        ],
+        "type": "object"
+      },
+      "ImpactKind": {
+        "enum": [
+          "lowMinutes",
+          "lineupDrag",
+          "twoWay",
+          "scoring",
+          "creation",
+          "lineupLift",
+          "disruption",
+          "rimProtection",
+          "rebounding",
+          "mixed"
+        ],
+        "type": "string"
+      },
+      "ImpactTone": {
+        "enum": [
+          "score",
+          "lift",
+          "drag",
+          "muted"
+        ],
+        "type": "string"
+      },
+      "LastSeries": {
+        "properties": {
+          "losses": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "opponent": {
+            "type": "string"
+          },
+          "round": {
+            "type": "string"
+          },
+          "wins": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "losses",
+          "opponent",
+          "round",
+          "wins"
+        ],
+        "type": "object"
+      },
+      "LatestGame": {
+        "description": "One game seen from the report team's side.",
+        "properties": {
+          "attendance": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "defense": {
+            "format": "double",
+            "type": "number"
+          },
+          "home": {
+            "description": "True for the designated home team, also at a neutral site.",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "neutral": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "offense": {
+            "description": "Points per 100 possessions in this game.",
+            "format": "double",
+            "type": "number"
+          },
+          "oppPts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "opponent": {
+            "$ref": "#/components/schemas/Opponent"
+          },
+          "periods": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "startsAt": {
+            "description": "ISO 8601 in UTC.",
+            "type": "string"
+          },
+          "themByPeriod": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "topScorer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TopScorer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First player with the most points, in box-score order."
+          },
+          "usByPeriod": {
+            "description": "Points by period, index 0 is Q1.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "venue": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "attendance",
+          "defense",
+          "home",
+          "id",
+          "neutral",
+          "note",
+          "offense",
+          "oppPts",
+          "opponent",
+          "periods",
+          "pts",
+          "startsAt",
+          "themByPeriod",
+          "topScorer",
+          "usByPeriod",
+          "venue"
+        ],
+        "type": "object"
+      },
+      "Opponent": {
+        "properties": {
+          "abbreviation": {
+            "type": "string"
+          },
+          "id": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "abbreviation",
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "PairCell": {
+        "properties": {
+          "net48": {
+            "format": "double",
+            "type": "number"
+          },
+          "seconds": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "net48",
+          "seconds"
+        ],
+        "type": "object"
+      },
+      "PairExtreme": {
+        "properties": {
+          "a": {
+            "type": "string"
+          },
+          "b": {
+            "type": "string"
+          },
+          "cell": {
+            "$ref": "#/components/schemas/PairCell"
+          }
+        },
+        "required": [
+          "a",
+          "b",
+          "cell"
+        ],
+        "type": "object"
+      },
+      "PairPlayer": {
+        "properties": {
+          "id": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "last"
+        ],
+        "type": "object"
+      },
+      "Pairs": {
+        "properties": {
+          "best": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PairExtreme"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cells": {
+            "description": "cells[i][j]; the diagonal is the player alone. null under the minute floor.",
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PairCell"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "players": {
+            "items": {
+              "$ref": "#/components/schemas/PairPlayer"
+            },
+            "type": "array"
+          },
+          "worst": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PairExtreme"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "best",
+          "cells",
+          "players",
+          "worst"
+        ],
+        "type": "object"
+      },
+      "PlayerDetail": {
+        "description": "`GET /api/players/{id}`.",
+        "properties": {
+          "id": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "position": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seasons": {
+            "description": "Most recent first, as in the report; only seasons the player appeared in.",
+            "items": {
+              "$ref": "#/components/schemas/PlayerSeason"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "position",
+          "seasons"
+        ],
+        "type": "object"
+      },
+      "PlayerLogGame": {
+        "description": "A game the player appeared in, with their line.",
+        "properties": {
+          "attendance": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "defense": {
+            "format": "double",
+            "type": "number"
+          },
+          "home": {
+            "description": "True for the designated home team, also at a neutral site.",
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "line": {
+            "$ref": "#/components/schemas/GamePlayer"
+          },
+          "neutral": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "offense": {
+            "description": "Points per 100 possessions in this game.",
+            "format": "double",
+            "type": "number"
+          },
+          "oppPts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "opponent": {
+            "$ref": "#/components/schemas/Opponent"
+          },
+          "periods": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "startsAt": {
+            "description": "ISO 8601 in UTC.",
+            "type": "string"
+          },
+          "themByPeriod": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "usByPeriod": {
+            "description": "Points by period, index 0 is Q1.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "venue": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "attendance",
+          "defense",
+          "home",
+          "id",
+          "line",
+          "neutral",
+          "note",
+          "offense",
+          "oppPts",
+          "opponent",
+          "periods",
+          "pts",
+          "startsAt",
+          "themByPeriod",
+          "usByPeriod",
+          "venue"
+        ],
+        "type": "object"
+      },
+      "PlayerQuarter": {
+        "description": "A player's season in one quarter.",
+        "properties": {
+          "opp48": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "plusMinus": {
+            "description": "Net points per game while on the floor, and the opponent's points per\n48 minutes then; null without a usable replay.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "pts": {
+            "description": "Points per game, over the games whose play-by-play adds up to the\nplayer's points; null without such a game.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "quarter": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "opp48",
+          "plusMinus",
+          "pts",
+          "quarter"
+        ],
+        "type": "object"
+      },
+      "PlayerReport": {
+        "properties": {
+          "pairs": {
+            "$ref": "#/components/schemas/Pairs"
+          },
+          "players": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerRow"
+            },
+            "type": "array"
+          },
+          "replayedGames": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pairs",
+          "players",
+          "replayedGames"
+        ],
+        "type": "object"
+      },
+      "PlayerRow": {
+        "properties": {
+          "apg": {
+            "format": "double",
+            "type": "number"
+          },
+          "bpg": {
+            "format": "double",
+            "type": "number"
+          },
+          "gp": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "impact": {
+            "$ref": "#/components/schemas/Impact"
+          },
+          "last": {
+            "type": "string"
+          },
+          "minutes": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "mpg": {
+            "format": "double",
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "off48": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "on48": {
+            "description": "Net points per 48 with the player on and off the floor; null without a usable replay.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "onOff": {
+            "description": "`on48 - off48`.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "opp48": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "opp48Off": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "plusMinus": {
+            "format": "double",
+            "type": "number"
+          },
+          "position": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ppg": {
+            "format": "double",
+            "type": "number"
+          },
+          "previousOnOff": {
+            "description": "The same player's `on_off` in the regular season before; set only in\nthe current season.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "quarters": {
+            "description": "Q1 to Q4.",
+            "items": {
+              "$ref": "#/components/schemas/PlayerQuarter"
+            },
+            "type": "array"
+          },
+          "rpg": {
+            "format": "double",
+            "type": "number"
+          },
+          "spg": {
+            "format": "double",
+            "type": "number"
+          },
+          "team48Off": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "team48On": {
+            "description": "Points per 48 by the team and by its opponent, with the player on and off.",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "topg": {
+            "format": "double",
+            "type": "number"
+          },
+          "ts": {
+            "format": "double",
+            "type": "number"
+          },
+          "usg": {
+            "description": "Share of the team's possessions the player ended while on the floor,\nin percent: each game's rate weighted by the minutes played in it.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "apg",
+          "bpg",
+          "gp",
+          "id",
+          "impact",
+          "last",
+          "minutes",
+          "mpg",
+          "name",
+          "off48",
+          "on48",
+          "onOff",
+          "opp48",
+          "opp48Off",
+          "plusMinus",
+          "position",
+          "ppg",
+          "previousOnOff",
+          "quarters",
+          "rpg",
+          "spg",
+          "team48Off",
+          "team48On",
+          "topg",
+          "ts",
+          "usg"
+        ],
+        "type": "object"
+      },
+      "PlayerSeason": {
+        "description": "One season of a player.",
+        "properties": {
+          "games": {
+            "description": "Oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/PlayerLogGame"
+            },
+            "type": "array"
+          },
+          "key": {
+            "description": "As in `Season`.",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "losses": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "row": {
+            "$ref": "#/components/schemas/PlayerRow"
+          },
+          "wins": {
+            "description": "The team's record in the games the player appeared in.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "games",
+          "key",
+          "label",
+          "losses",
+          "row",
+          "wins"
+        ],
+        "type": "object"
+      },
+      "QuarterRow": {
+        "properties": {
+          "ahead": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "allowed": {
+            "format": "double",
+            "type": "number"
+          },
+          "behind": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "lastMargin": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "margin": {
+            "format": "double",
+            "type": "number"
+          },
+          "quarter": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "scored": {
+            "format": "double",
+            "type": "number"
+          },
+          "tied": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ahead",
+          "allowed",
+          "behind",
+          "lastMargin",
+          "margin",
+          "quarter",
+          "scored",
+          "tied"
+        ],
+        "type": "object"
+      },
+      "Ratings": {
+        "properties": {
+          "allowed": {
+            "format": "double",
+            "type": "number"
+          },
+          "defense": {
+            "format": "double",
+            "type": "number"
+          },
+          "games": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "losses": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "margin": {
+            "format": "double",
+            "type": "number"
+          },
+          "net": {
+            "format": "double",
+            "type": "number"
+          },
+          "offense": {
+            "format": "double",
+            "type": "number"
+          },
+          "pace": {
+            "format": "double",
+            "type": "number"
+          },
+          "scored": {
+            "format": "double",
+            "type": "number"
+          },
+          "wins": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "allowed",
+          "defense",
+          "games",
+          "losses",
+          "margin",
+          "net",
+          "offense",
+          "pace",
+          "scored",
+          "wins"
+        ],
+        "type": "object"
+      },
+      "Report": {
+        "properties": {
+          "champion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Champion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "currentKey": {
+            "description": "Keys into `seasons`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "factors": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Factors"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null unless both seasons exist."
+          },
+          "gameCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "headline": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Headline"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null without a current season."
+          },
+          "lastRegularKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lastSeries": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastSeries"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latestGame": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LatestGame"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pairMinSeconds": {
+            "description": "Pairings with less shared time than this are left blank.",
+            "format": "double",
+            "type": "number"
+          },
+          "quarters": {
+            "description": "Current season against last regular season; null without a current season.",
+            "items": {
+              "$ref": "#/components/schemas/QuarterRow"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "replayTolerance": {
+            "description": "A replay counts when every player's replayed plus-minus is within this many points of the box score.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "replayedGames": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "seasons": {
+            "description": "Most recent first: current regular season, then older ones.",
+            "items": {
+              "$ref": "#/components/schemas/Season"
+            },
+            "type": "array"
+          },
+          "situations": {
+            "items": {
+              "$ref": "#/components/schemas/Situation"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "syncedAt": {
+            "description": "ISO 8601 in UTC.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "champion",
+          "currentKey",
+          "factors",
+          "gameCount",
+          "headline",
+          "lastRegularKey",
+          "lastSeries",
+          "latestGame",
+          "pairMinSeconds",
+          "quarters",
+          "replayTolerance",
+          "replayedGames",
+          "seasons",
+          "situations",
+          "syncedAt"
+        ],
+        "type": "object"
+      },
+      "Rolling": {
+        "properties": {
+          "values": {
+            "description": "One per game, oldest first: the average margin of the last `window`\ngames up to that one, fewer early in the season; null before the\naverage starts.",
+            "items": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "window": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "values",
+          "window"
+        ],
+        "type": "object"
+      },
+      "Season": {
+        "properties": {
+          "games": {
+            "description": "Oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/Game"
+            },
+            "type": "array"
+          },
+          "key": {
+            "description": "\"2027:2\": ESPN season year and type.",
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "playerReport": {
+            "$ref": "#/components/schemas/PlayerReport"
+          },
+          "ratings": {
+            "$ref": "#/components/schemas/Ratings"
+          },
+          "rolling": {
+            "description": "The margin's running average over `games`, one entry per window length.",
+            "items": {
+              "$ref": "#/components/schemas/Rolling"
+            },
+            "type": "array"
+          },
+          "type": {
+            "description": "2 regular season, 3 playoffs.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "year": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "games",
+          "key",
+          "label",
+          "playerReport",
+          "ratings",
+          "rolling",
+          "type",
+          "year"
+        ],
+        "type": "object"
+      },
+      "Shooter": {
+        "properties": {
+          "attempts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last": {
+            "type": "string"
+          },
+          "makes": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attempts",
+          "id",
+          "last",
+          "makes"
+        ],
+        "type": "object"
+      },
+      "Shot": {
+        "properties": {
+          "made": {
+            "type": "boolean"
+          },
+          "p": {
+            "description": "Player id.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "period": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "value": {
+            "description": "2 or 3.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "x": {
+            "format": "int16",
+            "maximum": 32767,
+            "minimum": -32768,
+            "type": "integer"
+          },
+          "y": {
+            "format": "int16",
+            "maximum": 32767,
+            "minimum": -32768,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "made",
+          "p",
+          "period",
+          "value",
+          "x",
+          "y"
+        ],
+        "type": "object"
+      },
+      "ShotMap": {
+        "description": "The report team's field-goal attempts of one season.",
+        "properties": {
+          "attempts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "key": {
+            "description": "As in `Season`.",
+            "type": "string"
+          },
+          "makes": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "players": {
+            "description": "Most attempts first.",
+            "items": {
+              "$ref": "#/components/schemas/Shooter"
+            },
+            "type": "array"
+          },
+          "shots": {
+            "description": "In game order.",
+            "items": {
+              "$ref": "#/components/schemas/Shot"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "attempts",
+          "key",
+          "makes",
+          "players",
+          "shots"
+        ],
+        "type": "object"
+      },
+      "Situation": {
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Split"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "now": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Split"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "last",
+          "now"
+        ],
+        "type": "object"
+      },
+      "Split": {
+        "properties": {
+          "games": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "losses": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "margin": {
+            "format": "double",
+            "type": "number"
+          },
+          "net": {
+            "format": "double",
+            "type": "number"
+          },
+          "wins": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "games",
+          "losses",
+          "margin",
+          "net",
+          "wins"
+        ],
+        "type": "object"
+      },
+      "Stint": {
+        "properties": {
+          "from": {
+            "$ref": "#/components/schemas/GameMoment"
+          },
+          "to": {
+            "$ref": "#/components/schemas/GameMoment"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "SyncOutcome": {
+        "description": "`POST /api/sync`.",
+        "properties": {
+          "added": {
+            "description": "Games stored for the first time.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "busy": {
+            "description": "True when another sync was running, so this request started none.",
+            "type": "boolean"
+          },
+          "checkedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated": {
+            "description": "Games that were stored before and written again.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "added",
+          "busy",
+          "checkedAt",
+          "updated"
+        ],
+        "type": "object"
+      },
+      "SyncStatus": {
+        "description": "`GET /api/sync`.",
+        "properties": {
+          "checkedAt": {
+            "description": "When a sync last ran to the end, ISO 8601 in UTC; null before the first.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "checkedAt"
+        ],
+        "type": "object"
+      },
+      "TopScorer": {
+        "properties": {
+          "fullName": {
+            "type": "string"
+          },
+          "pts": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fullName",
+          "pts"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "syncSecret": {
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "title": "Knicks game to game",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/games/{id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9]{1,20}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameDetail"
+                }
+              }
+            },
+            "description": "The document."
+          },
+          "404": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "No stored game has this id."
+          },
+          "429": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Too many requests from this address in a minute."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The server failed."
+          }
+        },
+        "summary": "One game."
+      }
+    },
+    "/api/players/{id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9]{1,20}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerDetail"
+                }
+              }
+            },
+            "description": "The document."
+          },
+          "404": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "No player has this id."
+          },
+          "429": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Too many requests from this address in a minute."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The server failed."
+          }
+        },
+        "summary": "One player."
+      }
+    },
+    "/api/report": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Report"
+                }
+              }
+            },
+            "description": "The document."
+          },
+          "429": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Too many requests from this address in a minute."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The server failed."
+          }
+        },
+        "summary": "The report."
+      }
+    },
+    "/api/shots": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ShotMap"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "The document."
+          },
+          "429": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Too many requests from this address in a minute."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The server failed."
+          }
+        },
+        "summary": "Every player's shot map."
+      }
+    },
+    "/api/sync": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncStatus"
+                }
+              }
+            },
+            "description": "The document."
+          },
+          "429": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Too many requests from this address in a minute."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The server failed."
+          }
+        },
+        "summary": "When the last sync finished."
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncOutcome"
+                }
+              }
+            },
+            "description": "What the sync did."
+          },
+          "400": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The request has a body."
+          },
+          "401": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The sync secret is missing or wrong."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The request comes from another site's page, or the server has no sync secret."
+          },
+          "413": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The body is over 1 KiB."
+          },
+          "429": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "More than 5 attempts from this address in a minute."
+          },
+          "500": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The server failed."
+          }
+        },
+        "security": [
+          {
+            "syncSecret": []
+          }
+        ],
+        "summary": "Starts a sync unless one is running. Takes no body."
+      }
+    }
+  }
+}
