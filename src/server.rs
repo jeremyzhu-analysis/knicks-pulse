@@ -495,7 +495,12 @@ mod tests {
     impl Backend for Fake {
         async fn documents(&self) -> Result<Vec<(String, Vec<u8>)>> {
             self.builds.fetch_add(1, Ordering::SeqCst);
-            Ok(vec![("/api/shots".into(), b"[]".to_vec())])
+            Ok(vec![
+                ("/api/report".into(), br#"{"gameCount":0}"#.to_vec()),
+                ("/api/shots".into(), b"[]".to_vec()),
+                ("/api/games/401".into(), br#"{"id":"401"}"#.to_vec()),
+                ("/api/players/18".into(), br#"{"id":18}"#.to_vec()),
+            ])
         }
 
         async fn checked_at(&self) -> Result<Option<String>> {
@@ -922,5 +927,26 @@ mod tests {
         );
         assert_eq!(server.get("/icon.svg").await.status, StatusCode::NOT_FOUND);
         assert_eq!(server.get("/index.html").await.status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn serves_all_api_document_routes_with_json_and_cache_headers() {
+        let server = Server::new(None);
+        for (uri, expected_body) in [
+            ("/api/report", r#"{"gameCount":0}"#),
+            ("/api/shots", "[]"),
+            ("/api/games/401", r#"{"id":"401"}"#),
+            ("/api/players/18", r#"{"id":18}"#),
+        ] {
+            let res = server.get(uri).await;
+            assert_eq!(res.status, StatusCode::OK, "{uri}");
+            assert_eq!(
+                res.header("content-type"),
+                Some("application/json"),
+                "{uri}"
+            );
+            assert_eq!(res.header("cache-control"), Some("no-cache"), "{uri}");
+            assert_eq!(res.body, expected_body, "{uri}");
+        }
     }
 }
