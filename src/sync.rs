@@ -18,6 +18,18 @@ pub struct SyncResult {
     pub added: usize,
     /// Games that were stored before and written again.
     pub updated: usize,
+    /// Games that couldn't be fetched or stored; the next sync asks for them again.
+    pub failed: usize,
+}
+
+/// A sync gives up at this many failed games: more than a few means ESPN or the database is down.
+const MAX_FAILED_GAMES: usize = 3;
+
+/// For a log line: text from ESPN, or an error quoting it, without control characters.
+fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
 }
 
 /// ESPN corrects box scores and play-by-play for a while after the final
@@ -89,39 +101,44 @@ pub async fn sync_games(pool: &MySqlPool, espn: &Espn, log: impl Fn(&str)) -> Re
     ));
 
     let new_york = new_york()?;
-    let (mut added, mut updated) = (0, 0);
+    let (mut added, mut updated, mut failed) = (0, 0, 0);
     for listed in to_fetch {
         let id = &listed.id;
-        let game = match espn.game_summary(id).await {
-            Ok(game) => game,
-            // ESPN lists some finished games whose summary answers 404; its
-            // core API still has them.
-            Err(error) if is_not_found(&error) => {
-                let core = espn
-                    .core_game_summary(
-                        id,
-                        listed.season_year.into(),
-                        listed.season_type.into(),
-                        listed.note.clone(),
-                    )
-                    .await;
-                match core {
-                    Ok(game) => game,
-                    // With neither source the game stays unstored, so every
-                    // later sync asks for it again.
-                    Err(error) if is_not_found(&error) => {
-                        log(&format!("Skipped game {id}: ESPN has no data for it."));
-                        continue;
-                    }
-                    Err(error) => return Err(error),
-                }
+        let fetched = async {
+            let game = match fetch_game(espn, listed).await? {
+                Some(game) => game,
+                None => return Ok(None),
+            };
+            if !game.completed {
+                return Ok(None);
             }
-            Err(error) => return Err(error),
-        };
-        if !game.completed {
-            continue;
+            store_game(pool, &game).await?;
+            Ok::<_, anyhow::Error>(Some(game))
         }
-        store_game(pool, &game).await?;
+        .await;
+        let game = match fetched {
+            Ok(Some(game)) => game,
+            Ok(None) => {
+                // Skipped (neither source had it, or not completed yet).
+                if !stored.contains_key(id) {
+                    log(&format!("Skipped game {id}: ESPN has no data for it."));
+                }
+                continue;
+            }
+            Err(error) => {
+                // One game ESPN serves in a form that can't be read or stored
+                // must not keep the games after it out.
+                failed += 1;
+                if failed >= MAX_FAILED_GAMES {
+                    return Err(error);
+                }
+                log(&format!(
+                    "Failed game {id}: {}",
+                    printable(&format!("{error:#}"))
+                ));
+                continue;
+            }
+        };
         let verb = if stored.contains_key(id) {
             updated += 1;
             "Updated"
@@ -129,7 +146,7 @@ pub async fn sync_games(pool: &MySqlPool, espn: &Espn, log: impl Fn(&str)) -> Re
             added += 1;
             "Stored"
         };
-        log(&format!(
+        log(&printable(&format!(
             "{verb} {} {} {} at {} {}",
             game.starts_at
                 .to_zoned(new_york.clone())
@@ -138,7 +155,7 @@ pub async fn sync_games(pool: &MySqlPool, espn: &Espn, log: impl Fn(&str)) -> Re
             game.away_score,
             game.home.abbreviation,
             game.home_score
-        ));
+        )));
     }
     sqlx::query(
         "INSERT INTO sync_status (id, checked_at) VALUES (1, UTC_TIMESTAMP())
@@ -150,7 +167,31 @@ pub async fn sync_games(pool: &MySqlPool, espn: &Espn, log: impl Fn(&str)) -> Re
         completed: listed.len(),
         added,
         updated,
+        failed,
     })
+}
+
+/// The game from ESPN's site API, or from its core API when the summary
+/// answers 404; None when neither has it.
+async fn fetch_game(espn: &Espn, listed: &Listed) -> Result<Option<GameSummary>> {
+    let id = &listed.id;
+    match espn.game_summary(id).await {
+        Ok(game) => Ok(Some(game)),
+        Err(error) if is_not_found(&error) => match espn
+            .core_game_summary(
+                id,
+                listed.season_year.into(),
+                listed.season_type.into(),
+                listed.note.clone(),
+            )
+            .await
+        {
+            Ok(game) => Ok(Some(game)),
+            Err(error) if is_not_found(&error) => Ok(None),
+            Err(error) => Err(error),
+        },
+        Err(error) => Err(error),
+    }
 }
 
 /// When a sync last ran to the end, ISO 8601 in UTC.

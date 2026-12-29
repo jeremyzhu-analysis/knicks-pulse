@@ -24,7 +24,7 @@ use tokio::sync::Mutex;
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeader;
 
-use crate::config::{Config, TEAM_ID};
+use crate::config::{Config, TEAM_ID, is_loopback};
 use crate::espn::Espn;
 use crate::report::load::load_dataset;
 use crate::{api, sync};
@@ -40,6 +40,8 @@ const RATE_WINDOW: Duration = Duration::from_secs(60);
 
 /// No route reads more than an empty body.
 const BODY_LIMIT: usize = 1024;
+/// A request that isn't finished within this window is dropped.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Sent with every response. The page's scripts and styles are its own
 /// files, plus style attributes it writes.
@@ -347,7 +349,8 @@ async fn sync_now<B: Backend>(
 
 /// Counts the request against its address's budget, answers 429 once that is
 /// spent, and puts the budget and the security headers on every response.
-/// It runs before the route, so a refused sync attempt is counted too.
+/// Cross-site sync POSTs are refused before the sync rate limiter counts them
+/// so another site's page can't burn the owner's budget.
 async fn guard<B: Backend>(
     State(state): State<Arc<AppState<B>>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -355,6 +358,20 @@ async fn guard<B: Backend>(
     next: Next,
 ) -> axum::response::Response {
     let starts_sync = request.method() == Method::POST && request.uri().path() == "/api/sync";
+    if starts_sync
+        && request
+            .headers()
+            .get("sec-fetch-site")
+            .is_some_and(|site| site != "same-origin")
+    {
+        let mut response = (StatusCode::FORBIDDEN, "Forbidden").into_response();
+        for (name, value) in SECURITY_HEADERS {
+            response
+                .headers_mut()
+                .insert(name, HeaderValue::from_static(value));
+        }
+        return response;
+    }
     let limit = if starts_sync {
         &state.sync_requests
     } else {
@@ -369,7 +386,10 @@ async fn guard<B: Backend>(
         )
             .into_response()
     } else {
-        next.run(request).await
+        match tokio::time::timeout(REQUEST_TIMEOUT, next.run(request)).await {
+            Ok(response) => response,
+            Err(_) => (StatusCode::REQUEST_TIMEOUT, "Request timeout").into_response(),
+        }
     };
     let headers = response.headers_mut();
     for (name, value) in [
@@ -385,12 +405,18 @@ async fn guard<B: Backend>(
     response
 }
 
-/// Answers 404 for a path with a segment that starts with a dot, written
-/// plainly or percent-encoded: `ServeDir` would send a hidden file.
+/// Answers 404 for hidden files, trailing dots (portable across Windows),
+/// and `.map`/`.svg` static assets.
 async fn no_hidden_files(request: Request, next: Next) -> axum::response::Response {
-    let hidden =
-        |segment: &str| segment.starts_with('.') || segment.to_ascii_lowercase().starts_with("%2e");
-    if request.uri().path().split('/').any(hidden) {
+    let path = request.uri().path();
+    let bad_segment = |segment: &str| {
+        segment.starts_with('.')
+            || segment.ends_with('.')
+            || segment.to_ascii_lowercase().starts_with("%2e")
+            || segment.to_ascii_lowercase().ends_with("%2e")
+    };
+    let lower = path.to_ascii_lowercase();
+    if path.split('/').any(bad_segment) || lower.ends_with(".map") || lower.ends_with(".svg") {
         return (StatusCode::NOT_FOUND, "Not found").into_response();
     }
     next.run(request).await
@@ -491,6 +517,12 @@ pub async fn serve(config: &Config, pool: MySqlPool) -> Result<()> {
         .await
         .with_context(|| format!("listening on {}:{}", config.host, config.port))?;
     println!("Listening on http://{}:{}", config.host, config.port);
+    if !is_loopback(&config.host) {
+        eprintln!(
+            "HOST is {}: other machines can reach this server directly, and the sync secret travels unencrypted.",
+            config.host
+        );
+    }
 
     let syncing = tokio::spawn(sync_loop(state.clone(), config.sync_interval_minutes));
     let service =
@@ -541,6 +573,7 @@ mod tests {
                 completed: 3,
                 added: 1,
                 updated: 2,
+                failed: 0,
             })
         }
     }
@@ -945,5 +978,38 @@ mod tests {
         assert_eq!(address("::ffff:127.0.0.1", "203.0.113.1"), "203.0.113.1");
         assert_eq!(address("198.51.100.7", "203.0.113.1"), "198.51.100.7");
         assert_eq!(address("127.0.0.1", "127.0.0.1"), "127.0.0.1");
+    }
+
+    #[tokio::test]
+    async fn cross_site_sync_requests_dont_burn_the_sync_rate_limit() {
+        let secret = "0123456789abcdef";
+        let server = Server::new(Some(secret));
+        for _ in 0..8 {
+            let res = server.post_sync(&[("sec-fetch-site", "cross-site")]).await;
+            assert_eq!(res.status, StatusCode::FORBIDDEN);
+            assert!(res.header("content-security-policy").is_some());
+        }
+        let ok = server
+            .post_sync(&[
+                ("authorization", &format!("Bearer {secret}")),
+                ("sec-fetch-site", "same-origin"),
+            ])
+            .await;
+        assert_eq!(ok.status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn trailing_dot_and_disallowed_asset_extensions_answer_404() {
+        let server = Server::new(None);
+        assert_eq!(
+            server.get("/index.html.").await.status,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            server.get("/assets/app.js.map").await.status,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(server.get("/icon.svg").await.status, StatusCode::NOT_FOUND);
+        assert_eq!(server.get("/index.html").await.status, StatusCode::OK);
     }
 }

@@ -5,15 +5,39 @@
 use std::fmt;
 use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 use jiff::Timestamp;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 const BASE: &str = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba";
 
+/// One request, headers to the end of the body. A game summary arrives in a second or two.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// The largest answer that is read. A game summary is about 1 MiB.
+const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+
+/// MySQL VARCHAR column widths (in characters).
+pub(crate) const MAX_ABBREVIATION: usize = 8;
+pub(crate) const MAX_DISPLAY_NAME: usize = 64;
+pub(crate) const MAX_SHORT_NAME: usize = 32;
+pub(crate) const MAX_FULL_NAME: usize = 96;
+pub(crate) const MAX_POSITION: usize = 8;
+pub(crate) const MAX_VENUE: usize = 128;
+pub(crate) const MAX_NOTE: usize = 128;
+pub(crate) const MAX_TYPE_TEXT: usize = 64;
+pub(crate) const MAX_PLAY_TEXT: usize = 255;
+
 pub const REGULAR_SEASON: u8 = 2;
 pub const PLAYOFFS: u8 = 3;
+
+/// ESPN's id of a game: 1–20 ASCII digits, no leading zero.
+pub(crate) fn is_valid_game_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    (1..=20).contains(&bytes.len())
+        && (b'1'..=b'9').contains(&bytes[0])
+        && bytes[1..].iter().all(u8::is_ascii_digit)
+}
 
 #[derive(Debug)]
 pub struct EspnHttpError {
@@ -36,21 +60,26 @@ pub struct Espn {
 impl Espn {
     /// Trusts Mozilla's root certificates bundled at build time, not the macOS
     /// keychain: the macOS check runs in trustd, which sandboxed processes
-    /// (such as an agent's shell) can't reach.
+    /// (such as an agent's shell) can't reach. Redirects are refused so a
+    /// response can't take a request to another host.
     pub fn new() -> Result<Self> {
         let roots = webpki_root_certs::TLS_SERVER_ROOT_CERTS
             .iter()
             .map(|der| reqwest::Certificate::from_der(der))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
-            http: reqwest::Client::builder().tls_certs_only(roots).build()?,
+            http: reqwest::Client::builder()
+                .tls_certs_only(roots)
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(REQUEST_TIMEOUT)
+                .build()?,
         })
     }
 
     /// Up to 3 attempts; only 5xx answers are retried, after 1 s and then 2 s.
     pub(crate) async fn get_json<T: DeserializeOwned>(&self, url: &str) -> Result<T> {
         for attempt in 1u64.. {
-            let res = self
+            let mut res = self
                 .http
                 .get(url)
                 .header(reqwest::header::ACCEPT, "application/json")
@@ -58,10 +87,7 @@ impl Espn {
                 .await?;
             let status = res.status().as_u16();
             if res.status().is_success() {
-                return res
-                    .json::<T>()
-                    .await
-                    .with_context(|| format!("parsing {url}"));
+                return read_json_within(&mut res, MAX_RESPONSE_BYTES, url).await;
             }
             if attempt >= 3 || status < 500 {
                 return Err(EspnHttpError {
@@ -87,44 +113,7 @@ impl Espn {
             url.push_str(&format!("&season={year}"));
         }
         let json: ScheduleJson = self.get_json(&url).await?;
-        // A season type that hasn't started (playoffs during the regular season)
-        // comes back without requestedSeason and with no events.
-        let year = json
-            .requested_season
-            .and_then(|s| s.year)
-            .or(season_year)
-            .filter(|&y| y != 0);
-        let season_year = year.ok_or_else(|| anyhow!("ESPN schedule has no requestedSeason"))?;
-        let completed_games = json
-            .events
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|event| {
-                let status = event
-                    .competitions
-                    .as_ref()
-                    .and_then(|c| c.first())
-                    .and_then(|c| c.status.as_ref());
-                status
-                    .and_then(|s| s.r#type.as_ref())
-                    .and_then(|t| t.completed)
-                    == Some(true)
-            })
-            .map(|event| ScheduleGame {
-                note: event
-                    .competitions
-                    .and_then(|c| c.into_iter().next())
-                    .and_then(|c| c.notes)
-                    .and_then(|notes| notes.into_iter().next())
-                    .and_then(|note| note.headline)
-                    .filter(|headline| !headline.is_empty()),
-                id: event.id,
-            })
-            .collect();
-        Ok(Schedule {
-            season_year,
-            completed_games,
-        })
+        parse_schedule(json, season_year)
     }
 
     pub async fn game_summary(&self, game_id: &str) -> Result<GameSummary> {
@@ -133,6 +122,70 @@ impl Espn {
             .await?;
         parse_summary(game_id, json)
     }
+}
+
+/// Reads `res` as JSON without buffering more than `max_bytes`.
+async fn read_json_within<T: DeserializeOwned>(
+    res: &mut reqwest::Response,
+    max_bytes: usize,
+    url: &str,
+) -> Result<T> {
+    if res.content_length().is_some_and(|n| n > max_bytes as u64) {
+        bail!("{url} is larger than {max_bytes} bytes");
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = res.chunk().await? {
+        if body.len().saturating_add(chunk.len()) > max_bytes {
+            bail!("{url} is larger than {max_bytes} bytes");
+        }
+        body.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&body).with_context(|| format!("parsing {url}"))
+}
+
+fn parse_schedule(json: ScheduleJson, season_year: Option<i32>) -> Result<Schedule> {
+    // A season type that hasn't started (playoffs during the regular season)
+    // comes back without requestedSeason and with no events.
+    let year = json
+        .requested_season
+        .and_then(|s| s.year)
+        .or(season_year)
+        .filter(|&y| y != 0);
+    let season_year = year.ok_or_else(|| anyhow!("ESPN schedule has no requestedSeason"))?;
+    let mut completed_games = Vec::new();
+    for event in json.events.unwrap_or_default() {
+        let status = event
+            .competitions
+            .as_ref()
+            .and_then(|c| c.first())
+            .and_then(|c| c.status.as_ref());
+        if status
+            .and_then(|s| s.r#type.as_ref())
+            .and_then(|t| t.completed)
+            != Some(true)
+        {
+            continue;
+        }
+        if !is_valid_game_id(&event.id) {
+            bail!(
+                "ESPN schedule has a game id that is not a number: {:?}",
+                event.id
+            );
+        }
+        let note = event
+            .competitions
+            .and_then(|c| c.into_iter().next())
+            .and_then(|c| c.notes)
+            .and_then(|notes| notes.into_iter().next())
+            .and_then(|note| note.headline)
+            .filter(|headline| !headline.is_empty())
+            .map(|h| truncate(&h, MAX_NOTE));
+        completed_games.push(ScheduleGame { id: event.id, note });
+    }
+    Ok(Schedule {
+        season_year,
+        completed_games,
+    })
 }
 
 pub struct Schedule {
@@ -255,12 +308,14 @@ fn parse_summary(game_id: &str, json: SummaryJson) -> Result<GameSummary> {
     };
     let team = |c: &CompetitorJson| Team {
         id: int(c.team.id.as_deref()),
-        abbreviation: c.team.abbreviation.clone(),
-        display_name: c.team.display_name.clone(),
-        short_name: c.team.name.clone(),
+        abbreviation: truncate(&c.team.abbreviation, MAX_ABBREVIATION),
+        display_name: truncate(&c.team.display_name, MAX_DISPLAY_NAME),
+        short_name: truncate(&c.team.name, MAX_SHORT_NAME),
     };
+    let home_team = team(home);
+    let away_team = team(away);
 
-    let team_boxes = json
+    let team_boxes: Vec<TeamBox> = json
         .boxscore
         .teams
         .iter()
@@ -303,6 +358,11 @@ fn parse_summary(game_id: &str, json: SummaryJson) -> Result<GameSummary> {
             }
         })
         .collect();
+    if !team_boxes.iter().any(|b| b.team_id == home_team.id)
+        || !team_boxes.iter().any(|b| b.team_id == away_team.id)
+    {
+        bail!("Game {game_id} is missing team stats");
+    }
 
     let mut player_boxes = Vec::new();
     for side in json.boxscore.players.iter().flatten() {
@@ -334,14 +394,18 @@ fn parse_summary(game_id: &str, json: SummaryJson) -> Result<GameSummary> {
             let (ftm, fta) = made_attempted(col("FT"));
             player_boxes.push(PlayerBox {
                 player_id: int(athlete.id.as_deref()),
-                full_name: athlete
-                    .display_name
-                    .clone()
-                    .ok_or_else(|| missing("displayName"))?,
+                full_name: truncate(
+                    athlete
+                        .display_name
+                        .as_deref()
+                        .ok_or_else(|| missing("displayName"))?,
+                    MAX_FULL_NAME,
+                ),
                 position: athlete
                     .position
                     .as_ref()
-                    .and_then(|p| p.abbreviation.clone()),
+                    .and_then(|p| p.abbreviation.as_deref())
+                    .map(|s| truncate(s, MAX_POSITION)),
                 team_id: int(side.team.id.as_deref()),
                 starter: a.starter.ok_or_else(|| missing("starter"))?,
                 minutes: int(col("MIN")),
@@ -396,11 +460,11 @@ fn parse_summary(game_id: &str, json: SummaryJson) -> Result<GameSummary> {
             Play {
                 period: p.period.number,
                 clock_seconds: parse_clock(&p.clock.display_value),
-                type_text: truncate(&p.r#type.text, 64),
+                type_text: truncate(&p.r#type.text, MAX_TYPE_TEXT),
                 team_id: p.team.as_ref().map(|t| int(t.id.as_deref())),
                 home_score: p.home_score,
                 away_score: p.away_score,
-                text: truncate(p.text.as_deref().unwrap_or(""), 255),
+                text: truncate(p.text.as_deref().unwrap_or(""), MAX_PLAY_TEXT),
                 players: [participant(0), participant(1), participant(2)],
                 shooting: p.shooting_play.unwrap_or(false),
                 score_value: p.score_value.unwrap_or(0),
@@ -417,16 +481,17 @@ fn parse_summary(game_id: &str, json: SummaryJson) -> Result<GameSummary> {
         season_year: json.header.season.year,
         season_type: json.header.season.r#type,
         starts_at: parse_espn_date(&competition.date)?,
-        home: team(home),
-        away: team(away),
+        home: home_team,
+        away: away_team,
         home_score: int(home.score.as_deref()),
         away_score: int(away.score.as_deref()),
         periods,
         venue: json
             .game_info
             .and_then(|g| g.venue)
-            .and_then(|v| v.full_name),
-        note: json.header.game_note,
+            .and_then(|v| v.full_name)
+            .map(|v| truncate(&v, MAX_VENUE)),
+        note: json.header.game_note.map(|n| truncate(&n, MAX_NOTE)),
         neutral: competition.neutral_site.unwrap_or(false),
         attendance: attendance.filter(|&a| a > 0),
         team_boxes,
@@ -789,7 +854,10 @@ mod tests {
              "shootingPlay": true, "scoreValue": 1, "coordinate": {"x": -214748340, "y": -214748365}}
           ],
           "boxscore": {
-            "teams": [{"team": {"id": "18"}, "statistics": [{"name": "fieldGoalsMade-fieldGoalsAttempted", "displayValue": "40-85"}]}],
+            "teams": [
+              {"team": {"id": "18"}, "statistics": [{"name": "fieldGoalsMade-fieldGoalsAttempted", "displayValue": "40-85"}]},
+              {"team": {"id": "10"}, "statistics": []}
+            ],
             "players": [{"team": {"id": "18"}, "statistics": [{"names": ["MIN", "PTS", "FG", "+/-"], "athletes": [
               {"athlete": {"id": "1", "displayName": "Jalen Brunson", "position": {"abbreviation": "G"}},
                "starter": true, "didNotPlay": false, "stats": ["36", "31", "11-22", "+5"]},
@@ -834,6 +902,85 @@ mod tests {
                 free_throw.position
             ),
             (true, 0, None)
+        );
+    }
+
+    #[test]
+    fn refuses_a_summary_without_the_stats_of_both_teams() {
+        let json = r#"{
+          "header": {"season": {"year": 2026, "type": 2}, "gameNote": null, "competitions": [{
+            "date": "2026-02-22T20:30Z", "status": {"type": {"completed": true}},
+            "competitors": [
+              {"id": "18", "homeAway": "home", "score": "108",
+               "team": {"id": "18", "abbreviation": "NY", "displayName": "New York Knicks", "name": "Knicks"}},
+              {"id": "10", "homeAway": "away", "score": "106",
+               "team": {"id": "10", "abbreviation": "HOU", "displayName": "Houston Rockets", "name": "Rockets"}}
+            ]}]},
+          "boxscore": {"teams": [{"team": {"id": "18"}, "statistics": []}]}
+        }"#;
+        let err = parse_summary("1", serde_json::from_str(json).unwrap())
+            .err()
+            .unwrap();
+        assert!(err.to_string().contains("missing team stats"));
+    }
+
+    #[test]
+    fn refuses_a_schedule_whose_game_id_is_not_a_number() {
+        for bad in ["0123", "abc", "../1", "123?x=1", ""] {
+            let json: ScheduleJson = serde_json::from_value(serde_json::json!({
+                "requestedSeason": {"year": 2026},
+                "events": [{"id": bad, "competitions": [{"status": {"type": {"completed": true}}}]}]
+            }))
+            .unwrap();
+            assert!(parse_schedule(json, None).is_err(), "{bad:?}");
+        }
+        let ok: ScheduleJson = serde_json::from_value(serde_json::json!({
+            "requestedSeason": {"year": 2026},
+            "events": [{"id": "401809234", "competitions": [{"status": {"type": {"completed": true}}}]}]
+        }))
+        .unwrap();
+        assert_eq!(parse_schedule(ok, None).unwrap().completed_games.len(), 1);
+    }
+
+    #[test]
+    fn cuts_names_to_the_length_their_columns_hold() {
+        let long = "x".repeat(200);
+        let json = serde_json::json!({
+          "header": {"season": {"year": 2026, "type": 2}, "gameNote": long, "competitions": [{
+            "date": "2026-02-22T20:30Z", "status": {"type": {"completed": true}},
+            "competitors": [
+              {"id": "18", "homeAway": "home", "score": "108",
+               "team": {"id": "18", "abbreviation": long, "displayName": long, "name": long}},
+              {"id": "10", "homeAway": "away", "score": "106",
+               "team": {"id": "10", "abbreviation": "HOU", "displayName": "Rockets", "name": "Rockets"}}
+            ]}]},
+          "gameInfo": {"venue": {"fullName": long}},
+          "boxscore": {
+            "teams": [{"team": {"id": "18"}, "statistics": []}, {"team": {"id": "10"}, "statistics": []}],
+            "players": [{"team": {"id": "18"}, "statistics": [{"names": ["MIN"], "athletes": [
+              {"athlete": {"id": "1", "displayName": long, "position": {"abbreviation": long}},
+               "starter": true, "didNotPlay": false, "stats": ["10"]}
+            ]}]}]
+          }
+        });
+        let game = parse_summary("1", serde_json::from_value(json).unwrap()).unwrap();
+        assert_eq!(game.home.abbreviation.chars().count(), MAX_ABBREVIATION);
+        assert_eq!(game.home.display_name.chars().count(), MAX_DISPLAY_NAME);
+        assert_eq!(game.home.short_name.chars().count(), MAX_SHORT_NAME);
+        assert_eq!(game.venue.as_deref().unwrap().chars().count(), MAX_VENUE);
+        assert_eq!(game.note.as_deref().unwrap().chars().count(), MAX_NOTE);
+        assert_eq!(
+            game.player_boxes[0].full_name.chars().count(),
+            MAX_FULL_NAME
+        );
+        assert_eq!(
+            game.player_boxes[0]
+                .position
+                .as_deref()
+                .unwrap()
+                .chars()
+                .count(),
+            MAX_POSITION
         );
     }
 }

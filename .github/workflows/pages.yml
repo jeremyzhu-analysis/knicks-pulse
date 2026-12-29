@@ -1,0 +1,71 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+  schedule:
+    # Daily at 11:00 UTC (6:00 AM EST / 7:00 AM EDT), after late games finish.
+    - cron: "0 11 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:9.7.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: knicks
+          MYSQL_USER: knicks
+          MYSQL_PASSWORD: knicks
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uknicks -pknicks"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=20
+    env:
+      DATABASE_URL: mysql://knicks:knicks@127.0.0.1:3307/knicks
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: npm install -g npm@12
+      - run: npm ci
+      - run: npm run build
+      - run: cargo build --release --locked
+      - run: ./target/release/knicks migrate
+      - run: ./target/release/knicks sync
+      - run: |
+          mkdir -p dist-pages
+          ./target/release/knicks export dist-pages/index.html
+          touch dist-pages/.nojekyll
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist-pages
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

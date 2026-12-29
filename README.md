@@ -1,4 +1,4 @@
-# Knicks game to game
+# Knicks Pulse
 
 A report on the New York Knicks. It started from the design in
 `design/index.html`, a single long page; the report now shows its sections as
@@ -9,7 +9,7 @@ renders it in the browser.
 ## Stack
 
 - Rust, version pinned in `rust-toolchain.toml`. One binary, `knicks`, with
-  five commands: `serve`, `migrate`, `sync`, `export` and `tunnel`. Axum serves `/api/report`,
+  four commands: `serve`, `migrate`, `sync` and `export`. Axum serves `/api/report`,
   `/api/games/{id}`, `/api/players/{id}`, `/api/shots`, `/api/sync` and the built page, sqlx talks to MySQL, and
   reqwest fetches ESPN.
   The ESPN client trusts Mozilla's root certificates compiled into the
@@ -27,7 +27,7 @@ renders it in the browser.
   body and responses. schemars derives the schemas from the same Rust
   structs, and `cargo test` writes the file (`src/openapi.rs`); don't edit
   it by hand.
-- Node.js 26.13.1 (`.nvmrc`) runs Vite and TypeScript 7 (`npm run typecheck`).
+- Node.js 26.15.1 (`.nvmrc`) runs Vite and TypeScript 7 (`npm run typecheck`).
 - MySQL 9 in a Podman container.
 
 ## Quickstart (macOS)
@@ -42,7 +42,7 @@ installed on the Mac itself.
 | --- | --- | --- |
 | Xcode command line tools | `xcode-select --install` | the linker Rust needs |
 | rustup | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh` | the Rust version in `rust-toolchain.toml` |
-| nvm | the install script in the [nvm README](https://github.com/nvm-sh/nvm#installing-and-updating) | the Node version in `.nvmrc` |
+| nvm | the install script in the [nvm README](https://github.com/nvm-sh/nvm#installing-and-updating) | the Node version in `.nvmrc`; then `npm install -g npm@12` (Node 26 ships npm 11) |
 | Podman | the macOS installer from [podman.io](https://podman.io) (the Homebrew formula is community-maintained) | the MySQL container |
 | podman-compose | `uv tool install podman-compose` (uv: `brew install uv`) | `podman compose` hands off to it |
 
@@ -102,6 +102,12 @@ without a server. It inlines the page built by `npm run build` and the data
 as stored at that moment, so build and sync first. The file shows when its
 data was last checked and has no "Check for new games" button.
 
+`.github/workflows/pages.yml` builds and publishes that standalone export to
+GitHub Pages on every push to `main`, daily at 11:00 UTC, and on manual
+dispatch (set **Settings → Pages → Source: GitHub Actions** once on the repo).
+`.github/workflows/ci.yml` runs formatting, clippy, tests, generated-type
+verification, typecheck, and build on pushes and pull requests.
+
 While working on the page, run `cargo run -- serve` for the API on port 3000
 and `npm run dev` for the page on Vite's port (5173); Vite forwards `/api` to
 port 3000. After changing a type the API sends (`src/api.rs`,
@@ -110,8 +116,7 @@ port 3000. After changing a type the API sends (`src/api.rs`,
 fails when they don't match the structs. It also runs the formatter check,
 clippy, the tests, the type-check and the page build.
 
-The server listens on `127.0.0.1` only (`HOST` in `.env`). To share it with
-someone outside your network, see [Sharing through a Cloudflare tunnel](#sharing-through-a-cloudflare-tunnel). To open it from
+The server listens on `127.0.0.1` only (`HOST` in `.env`). To open it from
 other devices on your tailnet, run `tailscale serve --bg 3000` on this machine
 and use the `https://<machine>.<tailnet>.ts.net` address it prints;
 `tailscale serve reset` stops it.
@@ -120,9 +125,12 @@ The server syncs once at startup and then every `SYNC_INTERVAL_MINUTES`
 (default 60, `0` means only at startup). The header's "Check for new games"
 button asks for one too (`POST /api/sync`; `GET /api/sync` tells when the
 last one finished). That request must carry `SYNC_SECRET` from `.env` as
-`Authorization: Bearer <secret>`; the page asks for the secret on the first
-click and keeps it in the browser's local storage. With `SYNC_SECRET` empty
-the route refuses every request. The
+`Authorization: Bearer <secret>`, so the page shows the button only in a
+browser that holds the secret. To give a browser the secret, open the site
+there once with `#sync=<secret>` at the end of the address: the page keeps it
+in the browser's local storage and takes it out of the address bar. With `SYNC_SECRET` empty
+the route refuses every request; a secret shorter than 16 characters stops
+the server from starting. The
 header then says what the check did: how many new games it stored, or how
 many recent ones it fetched again. Syncs
 never overlap: a request made while one runs starts none. A sync fetches the games that
@@ -134,57 +142,10 @@ ESPN corrects a game for a while after it ends, so a game is also fetched
 again on every sync until 36 hours after its start. A game whose ESPN summary
 answers 404 is read from ESPN's core API instead (about 65 small requests);
 when that has nothing either, the game is skipped and asked for again on
-every sync. The time a sync last ran to the end is kept in `sync_status`. The
+every sync. A game that can't be read or stored is logged and left for the
+next sync while the games after it are still stored; at the third such game
+the sync stops. The time a sync last ran to the end is kept in `sync_status`. The
 report and game JSON are computed once and kept until a sync stores a game.
-
-## Sharing through a Cloudflare tunnel
-
-A quick tunnel gives the locally running site a public
-`https://<random words>.trycloudflare.com` address for free, without a
-Cloudflare account or a domain. `cloudflared` is a separate program:
-
-```sh
-brew install cloudflared              # once per machine
-```
-
-Then, with `SYNC_SECRET` set in `.env`:
-
-```sh
-npm run build
-cargo run --release -- serve          # in one terminal
-cargo run --release -- tunnel         # in another; prints the address
-```
-
-`knicks tunnel` runs `cloudflared tunnel --url` with `HOST` and `PORT`
-from `.env`, and refuses to start when `HOST` isn't a loopback address.
-Ctrl-C closes the tunnel, and the address stops working. What to know:
-
-- Anyone who has the address can read the site; there is no login. To ask
-  visitors for a one-time code sent to an email address you name, run
-  `cargo run --release -- tunnel --allowed-mail mate@example.com`; what
-  follows `tunnel` goes to cloudflared as it is.
-- The address changes every time the tunnel starts. Cloudflare gives quick
-  tunnels no uptime guarantee and at most 200 requests in flight; they are
-  meant for testing.
-- Cloudflare ends the HTTPS connection, so it sees what passes through,
-  the sync secret included.
-
-What the server does for visitors from outside:
-
-- Starting a sync needs `SYNC_SECRET`; an address gets 5 tries a minute,
-  right or wrong, and 300 requests a minute overall, then `429`.
-- The visitor's address is taken from `X-Forwarded-For` only when the
-  connection comes from this machine, as the tunnel's does.
-- A request to start a sync must have no body, and one over 1 KiB is
-  refused unread. Every response carries a content security policy and the
-  usual hardening headers.
-- Everything else the tunnel reaches is read-only: the page, the report,
-  games, players and shots JSON, and `GET /api/sync` (when the last sync
-  finished). MySQL and the Vite dev server aren't behind the tunnel.
-
-A named tunnel would add an address that stays the same, on your own
-domain, and Cloudflare Access in front of it (a login for chosen people).
-It needs a Cloudflare account and a domain whose DNS is on Cloudflare.
 
 ## Data source
 
@@ -260,9 +221,8 @@ Other free sources checked:
 
 ```
 db/schema.sql          tables (datetimes in UTC)
-src/main.rs            the knicks commands: serve, migrate, sync, export, tunnel
+src/main.rs            the knicks commands: serve, migrate, sync, export
 src/server.rs          HTTP server, sync secret, rate limits, JSON cache, sync timer
-src/tunnel.rs          starts cloudflared for the running server
 src/openapi.rs         writes openapi.json
 openapi.json           the API's contract, generated
 src/export.rs          the site as one HTML file

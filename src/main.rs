@@ -9,12 +9,10 @@ mod openapi;
 mod report;
 mod server;
 mod sync;
-mod tunnel;
 
 use anyhow::{Result, bail};
 
-const USAGE: &str =
-    "usage: knicks serve | migrate | sync | export <file.html> | tunnel [cloudflared options]";
+const USAGE: &str = "usage: knicks serve | migrate | sync | export <file.html>";
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -32,9 +30,12 @@ async fn main() -> Result<()> {
             pool.close().await;
             let result = result?;
             println!(
-                "Done. {} new games, {} updated, {} completed games in total.",
-                result.added, result.updated, result.completed
+                "Done. {} new games, {} updated, {} failed, {} completed games in total.",
+                result.added, result.updated, result.failed, result.completed
             );
+            if result.failed > 0 {
+                bail!("{} game(s) failed to sync", result.failed);
+            }
         }
         Some("export") => {
             let Some(to) = std::env::args().nth(2) else {
@@ -45,10 +46,6 @@ async fn main() -> Result<()> {
             pool.close().await;
             result?;
             println!("Wrote {to}.");
-        }
-        Some("tunnel") => {
-            let args: Vec<String> = std::env::args().skip(2).collect();
-            tunnel::run(&config, &args)?;
         }
         _ => bail!(USAGE),
     }

@@ -1,18 +1,26 @@
 use std::collections::HashMap;
 use std::env;
 use std::fs;
+use std::net::IpAddr;
 use std::str::FromStr;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, bail};
 
 /// ESPN's team slug and id for the New York Knicks.
 pub const TEAM_SLUG: &str = "ny";
 pub const TEAM_ID: u32 = 18;
 
+/// Shorter than this, the 5 tries a minute an address gets are all that keeps a guesser out.
+const MIN_SECRET_LENGTH: usize = 16;
+
+/// Whether `host` names this machine only.
+pub fn is_loopback(host: &str) -> bool {
+    host == "localhost" || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
 pub struct Config {
     pub database_url: String,
-    /// 127.0.0.1 keeps the server off the network; `tailscale serve` and
-    /// `knicks tunnel` forward to it.
+    /// 127.0.0.1 keeps the server off the network.
     pub host: String,
     pub port: u16,
     pub sync_interval_minutes: u64,
@@ -48,9 +56,20 @@ impl Config {
                 get("SYNC_INTERVAL_MINUTES"),
                 60,
             )?,
-            sync_secret: get("SYNC_SECRET"),
+            sync_secret: validate_secret(get("SYNC_SECRET"))?,
         })
     }
+}
+
+fn validate_secret(secret: Option<String>) -> Result<Option<String>> {
+    if let Some(ref value) = secret
+        && value.len() < MIN_SECRET_LENGTH
+    {
+        bail!(
+            "SYNC_SECRET must be at least {MIN_SECRET_LENGTH} characters. See .env.example for a way to generate one."
+        );
+    }
+    Ok(secret)
 }
 
 fn parse_or<T: FromStr>(name: &str, value: Option<String>, default: T) -> Result<T> {
@@ -84,7 +103,7 @@ fn parse_env_file(text: &str) -> HashMap<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_env_file;
+    use super::{is_loopback, parse_env_file, validate_secret};
 
     #[test]
     fn parses_env_lines() {
@@ -96,5 +115,26 @@ mod tests {
         assert_eq!(vars["EMPTY"], "");
         assert_eq!(vars["PORT"], "4000");
         assert_eq!(vars.len(), 4);
+    }
+
+    #[test]
+    fn refuses_short_sync_secret() {
+        assert!(validate_secret(None).unwrap().is_none());
+        assert!(validate_secret(Some("s3cret".into())).is_err());
+        assert!(validate_secret(Some("0123456789abcde".into())).is_err());
+        assert_eq!(
+            validate_secret(Some("0123456789abcdef".into())).unwrap(),
+            Some("0123456789abcdef".into())
+        );
+    }
+
+    #[test]
+    fn only_loopback_hosts_pass() {
+        for host in ["localhost", "127.0.0.1", "127.8.9.10", "::1"] {
+            assert!(is_loopback(host), "{host}");
+        }
+        for host in ["0.0.0.0", "192.168.1.5", "::", "example.com"] {
+            assert!(!is_loopback(host), "{host}");
+        }
     }
 }

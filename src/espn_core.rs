@@ -2,16 +2,24 @@
 //! answers 404. The core API spreads a game over many small documents linked
 //! by `$ref` URLs; this reads the ones that make up a `GameSummary`.
 
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use serde_json::Value;
 
 use crate::espn::{
-    Espn, GameSummary, Period, Play, PlayerBox, Team, TeamBox, court_position, int, parse_clock,
-    parse_espn_date, truncate,
+    Espn, GameSummary, MAX_ABBREVIATION, MAX_DISPLAY_NAME, MAX_FULL_NAME, MAX_NOTE, MAX_PLAY_TEXT,
+    MAX_POSITION, MAX_SHORT_NAME, MAX_TYPE_TEXT, MAX_VENUE, Period, Play, PlayerBox, Team, TeamBox,
+    court_position, int, parse_clock, parse_espn_date, truncate,
 };
 
 const HOST: &str = "https://sports.core.api.espn.com/";
 const EVENTS: &str = "https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/events";
+
+/// A page holds 1000 plays and a game has about 500.
+const MAX_PLAY_PAGES: i64 = 5;
+
+fn is_numeric_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit())
+}
 
 /// The documents of one game, as fetched.
 struct Documents {
@@ -62,12 +70,18 @@ impl Espn {
             if page >= json["pageCount"].as_i64().unwrap_or(1) {
                 break;
             }
+            if page >= MAX_PLAY_PAGES {
+                bail!("Game {game_id} has more than {MAX_PLAY_PAGES} pages of plays");
+            }
             page += 1;
         }
 
         let mut sides = Vec::new();
         for competitor in competition["competitors"].as_array().into_iter().flatten() {
             let id = text(&competitor["id"]);
+            if !is_numeric_id(&id) {
+                bail!("Game {game_id} has a competitor id that is not a number: {id:?}");
+            }
             let of_side = format!("{base}/competitors/{id}");
             let team = self.get_ref(&competitor["team"]).await?;
             let roster: Value = self.get_json(&format!("{of_side}/roster?lang=en")).await?;
@@ -125,7 +139,7 @@ impl Espn {
             .ok_or_else(|| anyhow!("ESPN core document has no $ref"))?;
         let url = url.replacen("http://", "https://", 1);
         if !url.starts_with(HOST) {
-            return Err(anyhow!("ESPN core $ref points elsewhere: {url}"));
+            return Err(anyhow!("ESPN core $ref points elsewhere: {url:?}"));
         }
         self.get_json(&url).await
     }
@@ -151,9 +165,9 @@ fn build(
     let team_id = |s: &Side| number(&s.team["id"]);
     let team = |s: &Side| Team {
         id: team_id(s),
-        abbreviation: text(&s.team["abbreviation"]),
-        display_name: text(&s.team["displayName"]),
-        short_name: text(&s.team["name"]),
+        abbreviation: truncate(&text(&s.team["abbreviation"]), MAX_ABBREVIATION),
+        display_name: truncate(&text(&s.team["displayName"]), MAX_DISPLAY_NAME),
+        short_name: truncate(&text(&s.team["name"]), MAX_SHORT_NAME),
     };
 
     let mut team_boxes = Vec::new();
@@ -191,10 +205,10 @@ fn build(
                 .ok_or_else(|| anyhow!("Game {game_id}: a player who played has no name"))?;
             player_boxes.push(PlayerBox {
                 player_id: number(&p.entry["playerId"]),
-                full_name: full_name.to_string(),
+                full_name: truncate(full_name, MAX_FULL_NAME),
                 position: p.athlete["position"]["abbreviation"]
                     .as_str()
-                    .map(str::to_string),
+                    .map(|s| truncate(s, MAX_POSITION)),
                 team_id: team_id(s),
                 starter: p.entry["starter"].as_bool() == Some(true),
                 minutes: player_stat("minutes"),
@@ -244,11 +258,11 @@ fn build(
             Play {
                 period: number(&p["period"]["number"]),
                 clock_seconds: parse_clock(p["clock"]["displayValue"].as_str().unwrap_or("")),
-                type_text: truncate(p["type"]["text"].as_str().unwrap_or(""), 64),
+                type_text: truncate(p["type"]["text"].as_str().unwrap_or(""), MAX_TYPE_TEXT),
                 team_id: id_in_ref(&p["team"], "/teams/"),
                 home_score: number(&p["homeScore"]),
                 away_score: number(&p["awayScore"]),
-                text: truncate(p["text"].as_str().unwrap_or(""), 255),
+                text: truncate(p["text"].as_str().unwrap_or(""), MAX_PLAY_TEXT),
                 players: [participant(0), participant(1), participant(2)],
                 shooting: p["shootingPlay"].as_bool() == Some(true),
                 score_value: number(&p["scoreValue"]),
@@ -277,8 +291,8 @@ fn build(
         periods,
         venue: docs.competition["venue"]["fullName"]
             .as_str()
-            .map(str::to_string),
-        note,
+            .map(|v| truncate(v, MAX_VENUE)),
+        note: note.map(|n| truncate(&n, MAX_NOTE)),
         neutral: docs.competition["neutralSite"].as_bool() == Some(true),
         attendance: docs.competition["attendance"].as_i64().filter(|&a| a > 0),
         team_boxes,
@@ -425,5 +439,14 @@ mod tests {
             ),
             (true, 2, 2, Some((26, 12)))
         );
+    }
+
+    #[test]
+    fn refuses_a_competitor_id_that_is_not_a_number() {
+        assert!(is_numeric_id("18"));
+        assert!(!is_numeric_id(""));
+        assert!(!is_numeric_id("../18"));
+        assert!(!is_numeric_id("18?x=1"));
+        assert!(!is_numeric_id("123456789012345678901"));
     }
 }
